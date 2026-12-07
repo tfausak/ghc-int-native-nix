@@ -1,0 +1,34 @@
+# Evaluate the flake and run its checks, which fetch each published bindist
+# for the runner's system, compile and run an Integer program, and look for
+# GMP. Also called by build.yml on the sources.json branch it creates.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to check out
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  flake:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || '' }}
+      - uses: cachix/install-nix-action@v32
+      - run: nix flake check --all-systems --no-build
+      - run: nix flake check -L

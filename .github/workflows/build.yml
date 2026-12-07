@@ -1,7 +1,10 @@
-# Step 1 spike: build an integer-native wasm32-wasi GHC on x86_64-linux and
-# verify it. Builds with GHC's own CI image and job definition (read from the
-# checked-out branch), changing only the bignum backend. No release is made.
-name: spike-wasm
+# Build an integer-native wasm32-wasi GHC, check it for GMP, publish it as an
+# immutable GitHub release, open a PR recording it in sources.json, and run the
+# flake checks against the published asset.
+#
+# The build uses GHC's own CI image and wasm release job definition (read from
+# the checked-out branch) and changes only the bignum backend.
+name: build
 
 on:
   workflow_dispatch:
@@ -12,12 +15,14 @@ on:
       ghc_wasm_meta_ref:
         description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
         default: master
-  push:
-    branches: [spike/wasm-9.10]
+      publish:
+        description: Publish a release and open a sources.json PR
+        type: boolean
+        default: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ inputs.ghc_ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -29,13 +34,15 @@ defaults:
 env:
   GHC_REPO: https://gitlab.haskell.org/haskell-wasm/ghc.git
   GHC_WASM_META_REPO: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git
-  GHC_REF: ${{ inputs.ghc_ref || 'ghc-9.10' }}
-  GHC_WASM_META_REF: ${{ inputs.ghc_wasm_meta_ref || 'master' }}
+  GHC_REF: ${{ inputs.ghc_ref }}
+  GHC_WASM_META_REF: ${{ inputs.ghc_wasm_meta_ref }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    env:
+      SYSTEM: x86_64-linux
     outputs:
       bin_dist_name: ${{ steps.env.outputs.bin_dist_name }}
       ghc_wasm_meta_commit: ${{ steps.refs.outputs.ghc_wasm_meta_commit }}
@@ -102,19 +109,20 @@ jobs:
           hash="sha256-$(openssl dgst -sha256 -binary "out/$BIN_DIST_NAME.tar.xz" | base64)"
           subdir=$(tar tJf "out/$BIN_DIST_NAME.tar.xz" | awk -F/ 'NR == 1 { print $1 }')
           jq -n \
+            --arg system "$SYSTEM" \
             --arg ghc_ref "$GHC_REF" --arg ghc_commit "$GHC_COMMIT" \
             --arg meta_ref "$GHC_WASM_META_REF" --arg meta_commit "$GHC_WASM_META_COMMIT" \
             --arg image "$CI_IMAGE" --arg name "$BIN_DIST_NAME" --arg hash "$hash" \
             --arg subdir "$subdir" --argjson seconds "$TOTAL_BUILD_SECONDS" \
             --rawfile timings out/phase-timings.tsv \
-            '{ghc_ref: $ghc_ref, ghc_commit: $ghc_commit,
+            '{system: $system, ghc_ref: $ghc_ref, ghc_commit: $ghc_commit,
               ghc_wasm_meta_ref: $meta_ref, ghc_wasm_meta_commit: $meta_commit,
               ci_image: $image, bin_dist_name: $name, ghcSubdir: $subdir,
               sriHash: $hash, total_build_seconds: $seconds, phase_timings: $timings}' \
             > out/build-info.json
           cat out/build-info.json
           {
-            echo "### Build"
+            echo "### Build ($SYSTEM)"
             echo
             echo "- GHC \`$GHC_REF\` @ \`$GHC_COMMIT\`"
             echo "- ghc-wasm-meta @ \`$GHC_WASM_META_COMMIT\`"
@@ -128,7 +136,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: bindist
+          name: bindist-${{ env.SYSTEM }}
           path: out/
           if-no-files-found: error
 
@@ -141,7 +149,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: bindist
+          name: bindist-x86_64-linux
           path: out
 
       - name: Fetch ghc-wasm-meta
@@ -157,4 +165,58 @@ jobs:
           BIN_DIST_NAME: ${{ needs.build.outputs.bin_dist_name }}
         run: |
           scripts/check-wasm-bindist.sh "out/$BIN_DIST_NAME.tar.xz" ghc-wasm-meta test 2>&1 | tee check.log
-          { echo "### Check"; echo; echo '```'; grep -E '^(ok|FAIL|ALL)' check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Check (x86_64-linux)"; echo; echo '```'; grep -E '^(ok|FAIL|ALL)' check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: check
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+      branch: ${{ steps.pr.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bindist-*
+          path: artifacts
+
+      - name: Publish release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh artifacts
+
+      - name: Open sources.json PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        run: |
+          branch="sources/$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add sources.json
+          git commit -m "Record $TAG in sources.json"
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          body="Adds the assets of release [$TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG).
+
+          PRs opened by this workflow do not trigger other workflows; the flake checks
+          for this branch ran in the \`verify\` job of
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if ! gh pr create --base "${{ github.ref_name }}" --head "$branch" \
+              --title "Record $TAG in sources.json" --body "$body"; then
+            echo "::warning::Could not open a PR (is 'Allow GitHub Actions to create pull requests' enabled?). Open one from $branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$branch?expand=1"
+          fi
+
+  verify:
+    needs: release
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.release.outputs.branch }}
