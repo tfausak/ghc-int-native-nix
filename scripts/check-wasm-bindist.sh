@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Install a wasm32-wasi GHC bindist the way ghc-wasm-meta's setup.sh does and
+# verify it is integer-native with no GMP anywhere.
+#
+# Usage: check-wasm-bindist.sh BINDIST.tar.xz GHC_WASM_META_DIR TEST_DIR
+# Needs curl, jq, unzip, unzstd, xz on the host (all present on GitHub's
+# ubuntu runners). Installs into $PREFIX (default: a fresh temp dir).
+set -euo pipefail
+
+bindist=$(realpath "$1")
+meta=$(realpath "$2")
+tests=$(realpath "$3")
+PREFIX=${PREFIX:-$(mktemp -d)/.ghc-wasm}
+work=$(mktemp -d)
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "ok: $*"; }
+
+# 1. The bindist ships no GMP library or header.
+if tar tJf "$bindist" | grep -E '(^|/)(lib)?gmp[^/]*\.(a|so|dylib|h)$'; then
+  fail "bindist contains GMP files (listed above)"
+fi
+pass "no GMP files in bindist"
+
+# 2. Tooling (wasi-sdk, libffi-wasm, wasmtime, ...) from ghc-wasm-meta, then
+#    install the bindist exactly as setup.sh does, minus --with-intree-gmp.
+PREFIX="$PREFIX" SKIP_GHC=1 "$meta/setup.sh"
+export CONFIGURE_ARGS="--host=x86_64-linux --target=wasm32-wasi --with-system-libffi"
+mkdir "$work/ghc"
+tar xJf "$bindist" -C "$work/ghc" --no-same-owner --strip-components=1
+(
+  cd "$work/ghc"
+  sh -c ". $PREFIX/env && ./configure \$CONFIGURE_ARGS --prefix=$PREFIX/wasm32-wasi-ghc && RelocatableBuild=YES exec make install"
+)
+grep -lrIF "$PREFIX" "$PREFIX/wasm32-wasi-ghc" | xargs -r sed -i "s@$PREFIX@\$topdir/../..@g"
+"$PREFIX/wasm32-wasi-ghc/bin/wasm32-wasi-ghc-pkg" recache
+# shellcheck disable=SC1091
+. "$PREFIX/env"
+
+wasm32-wasi-ghc --version
+wasm32-wasi-ghc --info
+
+# 3. Package database: ghc-bignum must not link GMP.
+extra=$(wasm32-wasi-ghc-pkg field ghc-bignum extra-libraries --simple-output)
+echo "ghc-bignum extra-libraries: '$extra'"
+[[ "$extra" != *gmp* ]] || fail "ghc-bignum links gmp"
+pass "ghc-bignum has no gmp extra-libraries"
+
+# 4. No GMP symbols in any installed library. The positive control proves nm
+#    can read these archives at all, so an empty grep means something.
+libdir=$(wasm32-wasi-ghc --print-libdir)
+find "$libdir/.." \( -name '*.a' -o -name '*.o' \) -print0 \
+  | xargs -0 "$NM" -A 2>/dev/null > "$work/symbols.txt" || true
+grep -q 'ghczmbignum_GHCziNumziInteger_integerAdd' "$work/symbols.txt" \
+  || fail "positive control: integerAdd not found; nm output is not trustworthy"
+if grep -E '__gmp[nzq]_' "$work/symbols.txt" | head -20 | grep .; then
+  fail "GMP symbols in installed libraries (first 20 above)"
+fi
+pass "no GMP symbols in $(wc -l < "$work/symbols.txt") symbol lines"
+
+# 5. Compile and run an Integer program; it also reports the backend name.
+mkdir "$work/test"
+cp "$tests/Bignum.hs" "$work/test/"
+(
+  cd "$work/test"
+  wasm32-wasi-ghc -O -package ghc-bignum Bignum.hs -o bignum.wasm
+  wasmtime run bignum.wasm > out.txt
+)
+diff -u "$tests/Bignum.stdout" "$work/test/out.txt" || fail "program output differs"
+pass "Integer program output matches (backend: $(head -1 "$work/test/out.txt"))"
+
+if grep -a -q -E '__gmp[nzq]_' "$work/test/bignum.wasm"; then
+  fail "GMP symbol names in linked bignum.wasm"
+fi
+pass "no GMP symbol names in linked bignum.wasm"
+
+echo "ALL CHECKS PASSED"

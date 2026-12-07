@@ -1,0 +1,222 @@
+# Build an integer-native wasm32-wasi GHC, check it for GMP, publish it as an
+# immutable GitHub release, open a PR recording it in sources.json, and run the
+# flake checks against the published asset.
+#
+# The build uses GHC's own CI image and wasm release job definition (read from
+# the checked-out branch) and changes only the bignum backend.
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ghc_ref:
+        description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc
+        default: ghc-9.10
+      ghc_wasm_meta_ref:
+        description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
+        default: master
+      publish:
+        description: Publish a release and open a sources.json PR
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ghc_ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # -eo pipefail
+
+env:
+  GHC_REPO: https://gitlab.haskell.org/haskell-wasm/ghc.git
+  GHC_WASM_META_REPO: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git
+  GHC_REF: ${{ inputs.ghc_ref }}
+  GHC_WASM_META_REF: ${{ inputs.ghc_wasm_meta_ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      SYSTEM: x86_64-linux
+    outputs:
+      bin_dist_name: ${{ steps.env.outputs.bin_dist_name }}
+      ghc_wasm_meta_commit: ${{ steps.refs.outputs.ghc_wasm_meta_commit }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Fetch GHC fork and resolve commits
+        id: refs
+        run: |
+          git init -q ghc
+          git -C ghc fetch -q --depth 1 "$GHC_REPO" "$GHC_REF"
+          git -C ghc checkout -q FETCH_HEAD
+          git -C ghc submodule update -q --init --recursive --jobs 8
+          ghc_commit=$(git -C ghc rev-parse HEAD)
+          meta_commit=$(git ls-remote "$GHC_WASM_META_REPO" "$GHC_WASM_META_REF" | cut -f1 | head -1)
+          if [[ -z "$meta_commit" ]]; then meta_commit=$GHC_WASM_META_REF; fi
+          echo "ghc_commit=$ghc_commit" >> "$GITHUB_OUTPUT"
+          echo "ghc_wasm_meta_commit=$meta_commit" >> "$GITHUB_OUTPUT"
+          echo "GHC $GHC_REF = $ghc_commit; ghc-wasm-meta $GHC_WASM_META_REF = $meta_commit"
+
+      - name: Derive build environment from upstream job
+        id: env
+        run: |
+          python3 -I scripts/wasm-job-env.py ghc > job.env
+          echo "GHC_WASM_META_BRANCH=${{ steps.refs.outputs.ghc_wasm_meta_commit }}" >> job.env
+          cat job.env
+          echo "ci_image=$(sed -n 's/^CI_IMAGE=//p' job.env)" >> "$GITHUB_OUTPUT"
+          echo "bin_dist_name=$(sed -n 's/^BIN_DIST_NAME=//p' job.env)" >> "$GITHUB_OUTPUT"
+
+      - name: Pull CI image
+        run: docker pull "${{ steps.env.outputs.ci_image }}"
+
+      - name: Build bindist
+        run: |
+          start=$(date +%s)
+          docker run --rm \
+            --env-file job.env \
+            -v "$PWD/ghc:/build" \
+            -v "$PWD/scripts:/scripts:ro" \
+            -w /build \
+            "${{ steps.env.outputs.ci_image }}" \
+            bash /scripts/build-wasm-bindist.sh
+          # The container chowns the checkout to its own user; take it back.
+          sudo chown -R "$(id -u):$(id -g)" ghc
+          echo "TOTAL_BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Record build info
+        env:
+          BIN_DIST_NAME: ${{ steps.env.outputs.bin_dist_name }}
+          GHC_COMMIT: ${{ steps.refs.outputs.ghc_commit }}
+          GHC_WASM_META_COMMIT: ${{ steps.refs.outputs.ghc_wasm_meta_commit }}
+          CI_IMAGE: ${{ steps.env.outputs.ci_image }}
+        run: |
+          mkdir out
+          mv "ghc/$BIN_DIST_NAME.tar.xz" out/
+          cp ghc/phase-timings.tsv out/
+          hash="sha256-$(openssl dgst -sha256 -binary "out/$BIN_DIST_NAME.tar.xz" | base64)"
+          subdir=$(tar tJf "out/$BIN_DIST_NAME.tar.xz" | awk -F/ 'NR == 1 { print $1 }')
+          jq -n \
+            --arg system "$SYSTEM" \
+            --arg ghc_ref "$GHC_REF" --arg ghc_commit "$GHC_COMMIT" \
+            --arg meta_ref "$GHC_WASM_META_REF" --arg meta_commit "$GHC_WASM_META_COMMIT" \
+            --arg image "$CI_IMAGE" --arg name "$BIN_DIST_NAME" --arg hash "$hash" \
+            --arg subdir "$subdir" --argjson seconds "$TOTAL_BUILD_SECONDS" \
+            --rawfile timings out/phase-timings.tsv \
+            '{system: $system, ghc_ref: $ghc_ref, ghc_commit: $ghc_commit,
+              ghc_wasm_meta_ref: $meta_ref, ghc_wasm_meta_commit: $meta_commit,
+              ci_image: $image, bin_dist_name: $name, ghcSubdir: $subdir,
+              sriHash: $hash, total_build_seconds: $seconds, phase_timings: $timings}' \
+            > out/build-info.json
+          cat out/build-info.json
+          {
+            echo "### Build ($SYSTEM)"
+            echo
+            echo "- GHC \`$GHC_REF\` @ \`$GHC_COMMIT\`"
+            echo "- ghc-wasm-meta @ \`$GHC_WASM_META_COMMIT\`"
+            echo "- Bindist \`$subdir\`, \`$hash\`"
+            echo "- Total build time: $((TOTAL_BUILD_SECONDS / 60)) min"
+            echo
+            echo '```'
+            cat out/phase-timings.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bindist-${{ env.SYSTEM }}
+          path: out/
+          if-no-files-found: error
+
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bindist-x86_64-linux
+          path: out
+
+      - name: Fetch ghc-wasm-meta
+        env:
+          META_COMMIT: ${{ needs.build.outputs.ghc_wasm_meta_commit }}
+        run: |
+          git init -q ghc-wasm-meta
+          git -C ghc-wasm-meta fetch -q --depth 1 "$GHC_WASM_META_REPO" "$META_COMMIT"
+          git -C ghc-wasm-meta checkout -q FETCH_HEAD
+
+      - name: Check bindist
+        env:
+          BIN_DIST_NAME: ${{ needs.build.outputs.bin_dist_name }}
+        run: |
+          scripts/check-wasm-bindist.sh "out/$BIN_DIST_NAME.tar.xz" ghc-wasm-meta test 2>&1 | tee check.log
+          { echo "### Check (x86_64-linux)"; echo; echo '```'; grep -E '^(ok|FAIL|ALL)' check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: check
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+      branch: ${{ steps.pr.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bindist-*
+          path: artifacts
+
+      - name: Publish release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh artifacts
+
+      - name: Open sources.json PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        run: |
+          branch="sources/$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add sources.json
+          git commit -m "Record $TAG in sources.json"
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          body="Adds the assets of release [$TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG).
+
+          PRs opened by this workflow do not trigger other workflows; the flake checks
+          for this branch ran in the \`verify\` job of
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if ! gh pr create --base "${{ github.ref_name }}" --head "$branch" \
+              --title "Record $TAG in sources.json" --body "$body"; then
+            echo "::warning::Could not open a PR (is 'Allow GitHub Actions to create pull requests' enabled?). Open one from $branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$branch?expand=1"
+          fi
+
+  verify:
+    needs: release
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.release.outputs.branch }}
