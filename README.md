@@ -13,8 +13,9 @@ Per system, for each series with a published bindist (see `sources.json`):
 | `wasm32-wasi-ghc-native-9_10` | wasm32-wasi cross GHC: ghc-wasm-meta's derivation with our bindist as `src` |
 | `wasm32-wasi-cabal-native-9_10` | ghc-wasm-meta's matching cabal wrapper |
 | `all_native_9_10` | Same bundle as ghc-wasm-meta's `all_9_10` (wasi-sdk, wasmtime, cabal, node, ...) with our GHC |
+| `ghc-musl-native-9_10`, `-9_12`, `-9_14` | x86_64-linux only: GHC whose `-static -optl-static` (cabal `--enable-executable-static`) output is a fully static musl executable |
 
-Systems: x86_64-linux, aarch64-darwin.
+Systems: x86_64-linux, aarch64-darwin (wasm); x86_64-linux (musl).
 
 ```nix
 {
@@ -23,7 +24,17 @@ Systems: x86_64-linux, aarch64-darwin.
 }
 ```
 
-## How bindists are made
+## Where the musl GHC comes from
+
+Upstream GHC's release pipeline already publishes an integer-native, fully
+static Alpine bindist (`ghc-<version>-x86_64-alpine3_12-linux-static-int_native`).
+`nix/ghc-musl-native.nix` fetches it from downloads.haskell.org (hash from
+upstream's `SHA256SUMS`, recorded in `sources.json` with `"upstream": true`)
+and installs it against nixpkgs' `pkgsStatic` musl toolchain. Nothing is built
+or hosted here for it. The flake check links `test/Bignum.hs` statically and
+looks for GMP, as for wasm.
+
+## How the wasm bindists are made
 
 `.github/workflows/build.yml` (manual dispatch):
 

@@ -1,4 +1,28 @@
 {
+  "ghc-musl-native-9.10": {
+    "x86_64-linux": {
+      "hash": "sha256-Dzz0kgVPxX21lgVH4FMmMsRHUUf9/PKdp7JvvEQHCV0=",
+      "upstream": true,
+      "url": "https://downloads.haskell.org/ghc/9.10.3/ghc-9.10.3-x86_64-alpine3_12-linux-static-int_native.tar.xz",
+      "version": "9.10.3"
+    }
+  },
+  "ghc-musl-native-9.12": {
+    "x86_64-linux": {
+      "hash": "sha256-WzbOnMU9kmFtePXM+WyEknT4p/Wl3fglvYB7EwyQypc=",
+      "upstream": true,
+      "url": "https://downloads.haskell.org/ghc/9.12.4/ghc-9.12.4-x86_64-alpine3_12-linux-static-int_native.tar.xz",
+      "version": "9.12.4"
+    }
+  },
+  "ghc-musl-native-9.14": {
+    "x86_64-linux": {
+      "hash": "sha256-g7yEFqiC/CwM9EpGOa+3BRmXMLac5yC9st6ffKMO/C4=",
+      "upstream": true,
+      "url": "https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-x86_64-alpine3_12-linux-static-int_native.tar.xz",
+      "version": "9.14.2"
+    }
+  },
   "wasm32-wasi-ghc-native-9.10": {
     "x86_64-linux": {
       "ghcCommit": "1a13a1d336fabecc33fd88fa2f7b874ee2b6cf4b",
