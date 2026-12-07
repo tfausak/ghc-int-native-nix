@@ -14,7 +14,7 @@ Per system, for each series with a published bindist (see `sources.json`):
 | `wasm32-wasi-cabal-native-9_10` | ghc-wasm-meta's matching cabal wrapper |
 | `all_native_9_10` | Same bundle as ghc-wasm-meta's `all_9_10` (wasi-sdk, wasmtime, cabal, node, ...) with our GHC |
 
-Systems: x86_64-linux (aarch64-darwin to follow).
+Systems: x86_64-linux, aarch64-darwin.
 
 ```nix
 {
@@ -27,9 +27,12 @@ Systems: x86_64-linux (aarch64-darwin to follow).
 
 `.github/workflows/build.yml` (manual dispatch):
 
-1. **build**: checks out the haskell-wasm GHC fork's release branch and builds
-   it in GHC's own CI image, using that branch's upstream wasm release job
-   definition with only the bignum backend changed (`scripts/wasm-job-env.py`).
+1. **build** (x86_64-linux and aarch64-darwin): checks out the haskell-wasm
+   GHC fork's release branch and builds it the way GHC's own CI does (in its
+   CI image on Linux, with its Nix toolchain on Darwin), using that branch's
+   upstream wasm release job definition with only the bignum backend changed
+   (`scripts/wasm-job-env.py`). The build fails if configure enables in-tree
+   GMP.
 2. **check**: installs the bindist as ghc-wasm-meta's `setup.sh` would, then
    fails on any GMP: files in the bindist, `ghc-bignum` `extra-libraries`,
    `__gmp*` symbols in installed libraries or the linked program, or wrong

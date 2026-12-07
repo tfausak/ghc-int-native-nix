@@ -3,8 +3,8 @@
 # verify it is integer-native with no GMP anywhere.
 #
 # Usage: check-wasm-bindist.sh BINDIST.tar.xz GHC_WASM_META_DIR TEST_DIR
-# Needs curl, jq, unzip, unzstd, xz on the host (all present on GitHub's
-# ubuntu runners). Installs into $PREFIX (default: a fresh temp dir).
+# Runs on x86_64-linux and aarch64-darwin. Needs curl, jq, unzip, unzstd, xz
+# and perl on the host. Installs into $PREFIX (default: a fresh temp dir).
 set -euo pipefail
 
 bindist=$(realpath "$1")
@@ -16,6 +16,13 @@ work=$(mktemp -d)
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok: $*"; }
 
+# The --host setup.sh would use.
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) host=x86_64-linux ;;
+  Darwin-arm64) host=aarch64-apple-darwin ;;
+  *) fail "unsupported host $(uname -s)-$(uname -m)" ;;
+esac
+
 # 1. The bindist ships no GMP library or header.
 if tar tJf "$bindist" | grep -E '(^|/)(lib)?gmp[^/]*\.(a|so|dylib|h)$'; then
   fail "bindist contains GMP files (listed above)"
@@ -25,14 +32,16 @@ pass "no GMP files in bindist"
 # 2. Tooling (wasi-sdk, libffi-wasm, wasmtime, ...) from ghc-wasm-meta, then
 #    install the bindist exactly as setup.sh does, minus --with-intree-gmp.
 PREFIX="$PREFIX" SKIP_GHC=1 "$meta/setup.sh"
-export CONFIGURE_ARGS="--host=x86_64-linux --target=wasm32-wasi --with-system-libffi"
+export CONFIGURE_ARGS="--host=$host --target=wasm32-wasi --with-system-libffi"
 mkdir "$work/ghc"
 tar xJf "$bindist" -C "$work/ghc" --no-same-owner --strip-components=1
 (
   cd "$work/ghc"
   sh -c ". $PREFIX/env && ./configure \$CONFIGURE_ARGS --prefix=$PREFIX/wasm32-wasi-ghc && RelocatableBuild=YES exec make install"
 )
-grep -lrIF "$PREFIX" "$PREFIX/wasm32-wasi-ghc" | xargs -r sed -i "s@$PREFIX@\$topdir/../..@g"
+{ grep -lrIF "$PREFIX" "$PREFIX/wasm32-wasi-ghc" || true; } | while IFS= read -r f; do
+  PREFIX="$PREFIX" perl -pi -e 's/\Q$ENV{PREFIX}\E/\$topdir\/..\/../g' "$f"
+done
 "$PREFIX/wasm32-wasi-ghc/bin/wasm32-wasi-ghc-pkg" recache
 # shellcheck disable=SC1091
 . "$PREFIX/env"
