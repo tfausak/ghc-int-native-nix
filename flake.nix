@@ -84,13 +84,17 @@
                 set -euo pipefail
                 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-                extra=$(wasm32-wasi-ghc-pkg field ghc-bignum extra-libraries --simple-output)
-                [[ "$extra" != *gmp* ]] || fail "ghc-bignum links gmp: $extra"
+                # Newer GHCs implement bignum in ghc-internal; check both.
+                for p in ghc-bignum ghc-internal; do
+                  extra=$(wasm32-wasi-ghc-pkg field "$p" extra-libraries --simple-output 2>/dev/null || true)
+                  echo "$p extra-libraries: '$extra'"
+                  [[ "$extra" != *gmp* ]] || fail "$p links gmp: $extra"
+                done
 
                 libdir=$(wasm32-wasi-ghc --print-libdir)
                 find -L "$libdir/.." \( -name '*.a' -o -name '*.o' \) -print0 \
                   | xargs -0 llvm-nm -A 2>/dev/null > symbols.txt || true
-                grep -q ghczmbignum_GHCziNumziInteger_integerAdd symbols.txt \
+                grep -Eq '_integerAdd_(info|closure)' symbols.txt \
                   || fail "positive control: integerAdd not found; nm output is not trustworthy"
                 if grep -E '__gmp[nzq]_' symbols.txt | head -20 | grep .; then
                   fail "GMP symbols in installed libraries"
@@ -146,13 +150,17 @@
                 fail() { echo "FAIL: $*" >&2; exit 1; }
                 nm=${ghc.cc.bintools}/bin/${ghc.cc.targetPrefix}nm
 
-                extra=$(ghc-pkg field ghc-bignum extra-libraries --simple-output)
-                [[ "$extra" != *gmp* ]] || fail "ghc-bignum links gmp: $extra"
+                # Newer GHCs implement bignum in ghc-internal; check both.
+                for p in ghc-bignum ghc-internal; do
+                  extra=$(ghc-pkg field "$p" extra-libraries --simple-output 2>/dev/null || true)
+                  echo "$p extra-libraries: '$extra'"
+                  [[ "$extra" != *gmp* ]] || fail "$p links gmp: $extra"
+                done
 
                 libdir=$(ghc --print-libdir)
                 find -L "$libdir/.." \( -name '*.a' -o -name '*.o' \) -print0 \
                   | xargs -0 "$nm" -A 2>/dev/null > symbols.txt || true
-                grep -q ghczmbignum_GHCziNumziInteger_integerAdd symbols.txt \
+                grep -Eq '_integerAdd_(info|closure)' symbols.txt \
                   || fail "positive control: integerAdd not found; nm output is not trustworthy"
                 if grep -E '__gmp[nzq]_' symbols.txt | head -20 | grep .; then
                   fail "GMP symbols in installed libraries"

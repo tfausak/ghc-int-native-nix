@@ -49,18 +49,21 @@ done
 wasm32-wasi-ghc --version
 wasm32-wasi-ghc --info
 
-# 3. Package database: ghc-bignum must not link GMP.
-extra=$(wasm32-wasi-ghc-pkg field ghc-bignum extra-libraries --simple-output)
-echo "ghc-bignum extra-libraries: '$extra'"
-[[ "$extra" != *gmp* ]] || fail "ghc-bignum links gmp"
-pass "ghc-bignum has no gmp extra-libraries"
+# 3. Package database: the bignum implementation must not link GMP. Newer
+#    GHCs implement it in ghc-internal, so check both packages.
+for p in ghc-bignum ghc-internal; do
+  extra=$(wasm32-wasi-ghc-pkg field "$p" extra-libraries --simple-output 2>/dev/null || true)
+  echo "$p extra-libraries: '$extra'"
+  [[ "$extra" != *gmp* ]] || fail "$p links gmp"
+done
+pass "ghc-bignum and ghc-internal have no gmp extra-libraries"
 
 # 4. No GMP symbols in any installed library. The positive control proves nm
 #    can read these archives at all, so an empty grep means something.
 libdir=$(wasm32-wasi-ghc --print-libdir)
 find "$libdir/.." \( -name '*.a' -o -name '*.o' \) -print0 \
   | xargs -0 "$NM" -A 2>/dev/null > "$work/symbols.txt" || true
-grep -q 'ghczmbignum_GHCziNumziInteger_integerAdd' "$work/symbols.txt" \
+grep -Eq '_integerAdd_(info|closure)' "$work/symbols.txt" \
   || fail "positive control: integerAdd not found; nm output is not trustworthy"
 if grep -E '__gmp[nzq]_' "$work/symbols.txt" | head -20 | grep .; then
   fail "GMP symbols in installed libraries (first 20 above)"

@@ -13,7 +13,7 @@ Per system, for each series with a published bindist (see `sources.json`):
 | `wasm32-wasi-ghc-native-9_10` | wasm32-wasi cross GHC: ghc-wasm-meta's derivation with our bindist as `src` |
 | `wasm32-wasi-cabal-native-9_10` | ghc-wasm-meta's matching cabal wrapper |
 | `all_native_9_10` | Same bundle as ghc-wasm-meta's `all_9_10` (wasi-sdk, wasmtime, cabal, node, ...) with our GHC |
-| `ghc-musl-native-9_10` | x86_64-linux only: GHC whose `-static -optl-static` (cabal `--enable-executable-static`) output is a fully static musl executable |
+| `ghc-musl-native-9_10`, `-9_12`, `-9_14` | x86_64-linux only: GHC whose `-static -optl-static` (cabal `--enable-executable-static`) output is a fully static musl executable |
 
 Systems: x86_64-linux, aarch64-darwin (wasm); x86_64-linux (musl).
 
