@@ -23,15 +23,14 @@
       # "9.10" -> "9_10"
       attrSuffix = lib.replaceStrings [ "." ] [ "_" ];
 
-      # Series (e.g. "9.10") that have a wasm bindist for this system.
-      wasmSeries =
-        system:
+      # Series (e.g. "9.10") with a "<prefix><series>" source for this system.
+      seriesOf =
+        prefix: system:
         lib.concatMap (
           name:
-          let
-            series = lib.removePrefix "wasm32-wasi-ghc-native-" name;
-          in
-          lib.optional (lib.hasPrefix "wasm32-wasi-ghc-native-" name && sources.${name} ? ${system}) series
+          lib.optional (lib.hasPrefix prefix name && sources.${name} ? ${system}) (
+            lib.removePrefix prefix name
+          )
         ) (lib.attrNames sources);
 
       perSystem =
@@ -123,12 +122,72 @@
                 checks."wasm32-wasi-ghc-native-${s}" = noGmpCheck series bundle;
               }
             ]
-          ) (wasmSeries system);
+          ) (seriesOf "wasm32-wasi-ghc-native-" system);
+
+          ghc-musl-native =
+            series:
+            pkgs.callPackage ./nix/ghc-musl-native.nix {
+              source = sources."ghc-musl-native-${series}".${system};
+            };
+
+          # Link a fully static Integer program, run it, and look for GMP.
+          muslNoGmpCheck =
+            series: ghc:
+            pkgs.runCommand "ghc-musl-native-${series}-no-gmp"
+              {
+                nativeBuildInputs = [
+                  ghc
+                  pkgs.file
+                ];
+              }
+              ''
+                export HOME=$TMPDIR
+                set -euo pipefail
+                fail() { echo "FAIL: $*" >&2; exit 1; }
+                nm=${ghc.cc.bintools}/bin/${ghc.cc.targetPrefix}nm
+
+                extra=$(ghc-pkg field ghc-bignum extra-libraries --simple-output)
+                [[ "$extra" != *gmp* ]] || fail "ghc-bignum links gmp: $extra"
+
+                libdir=$(ghc --print-libdir)
+                find -L "$libdir/.." \( -name '*.a' -o -name '*.o' \) -print0 \
+                  | xargs -0 "$nm" -A 2>/dev/null > symbols.txt || true
+                grep -q ghczmbignum_GHCziNumziInteger_integerAdd symbols.txt \
+                  || fail "positive control: integerAdd not found; nm output is not trustworthy"
+                if grep -E '__gmp[nzq]_' symbols.txt | head -20 | grep .; then
+                  fail "GMP symbols in installed libraries"
+                fi
+
+                cp ${./test/Bignum.hs} Bignum.hs
+                ghc -O -static -optl-static -package ghc-bignum Bignum.hs -o bignum
+                file bignum
+                file bignum | grep -q 'statically linked' || fail "bignum is not statically linked"
+                ./bignum > out.txt
+                diff -u ${./test/Bignum.stdout} out.txt || fail "program output differs"
+                "$nm" bignum > bignum-symbols.txt
+                if grep -E '__gmp[nzq]_' bignum-symbols.txt | head -20 | grep .; then
+                  fail "GMP symbols in linked bignum"
+                fi
+
+                touch $out
+              '';
+
+          musl = map (
+            series:
+            let
+              s = attrSuffix series;
+              ghc = ghc-musl-native series;
+            in
+            {
+              packages."ghc-musl-native-${s}" = ghc;
+              checks."ghc-musl-native-${s}" = muslNoGmpCheck series ghc;
+            }
+          ) (seriesOf "ghc-musl-native-" system);
         in
         lib.foldl' lib.recursiveUpdate {
           packages = { };
           checks = { };
-        } wasm;
+        } (wasm ++ musl);
 
       bySystem = lib.genAttrs systems perSystem;
     in
