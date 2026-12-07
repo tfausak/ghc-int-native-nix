@@ -42,6 +42,9 @@ stdenvNoCC.mkDerivation {
   # GHC's libraries breaks them.
   dontPatchELF = true;
   dontStrip = true;
+  # audit-tmpdir runs patchelf on every ELF file, which only prints errors
+  # for static executables (they have no RPATH to audit).
+  noAuditTmpdir = true;
 
   passthru = { inherit cc; };
 
