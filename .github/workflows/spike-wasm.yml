@@ -100,7 +100,7 @@ jobs:
           mv "ghc/$BIN_DIST_NAME.tar.xz" out/
           cp ghc/phase-timings.tsv out/
           hash="sha256-$(openssl dgst -sha256 -binary "out/$BIN_DIST_NAME.tar.xz" | base64)"
-          subdir=$(tar tJf "out/$BIN_DIST_NAME.tar.xz" | head -1 | cut -d/ -f1)
+          subdir=$(tar tJf "out/$BIN_DIST_NAME.tar.xz" | awk -F/ 'NR == 1 { print $1 }')
           jq -n \
             --arg ghc_ref "$GHC_REF" --arg ghc_commit "$GHC_COMMIT" \
             --arg meta_ref "$GHC_WASM_META_REF" --arg meta_commit "$GHC_WASM_META_COMMIT" \
