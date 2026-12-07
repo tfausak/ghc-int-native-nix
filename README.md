@@ -1,55 +1,125 @@
 # ghc-int-native-nix
 
-Integer-native GHC (the `native` bignum backend, so no GMP) for Nix, built once
-here and published as bindists on GitHub Releases. Consumers fetch them with
-`fetchurl` and never build GHC.
+Integer-native GHC for Nix: compilers built with GHC's `native` bignum backend,
+so nothing they produce links GMP. They are prebuilt and fetched with
+`fetchurl`, so consumers never build GHC.
+
+## Why
+
+- GMP is LGPL. Statically linking it into a distributed binary (a static musl
+  executable, a `.wasm` module) is not acceptable for some projects. The native
+  bignum backend removes it.
+- [ghc-wasm-meta] ships integer-native wasm GHC only as its `native` flavour,
+  which tracks GHC `master` and exists only for x86_64-linux. Its release
+  flavours (`9.10`, ...) and every other host use GMP.
+- nixpkgs has `pkgsMusl.haskell.compiler.native-bignum.*`, but it is not in
+  cache.nixos.org, so using it means building GHC.
+
+For non-wasm, non-static builds (dev shells, CI), use nixpkgs'
+`haskell.compiler.native-bignum.ghc9103`, which is cached. This flake fills the
+two gaps: wasm and static musl.
 
 ## Outputs
 
-Per system, for each series with a published bindist (see `sources.json`):
+| Output | Systems | What |
+|---|---|---|
+| `wasm32-wasi-ghc-native-9_10` | x86_64-linux, aarch64-darwin | wasm32-wasi cross GHC 9.10: ghc-wasm-meta's own derivation with our bindist as `src` |
+| `wasm32-wasi-cabal-native-9_10` | same | ghc-wasm-meta's matching `wasm32-wasi-cabal` wrapper |
+| `all_native_9_10` | same | Same bundle as ghc-wasm-meta's `all_9_10` (GHC, cabal, wasi-sdk, wasmtime, node, binaryen, ...) with our GHC |
+| `ghc-musl-native-9_10` | x86_64-linux | GHC 9.10.3 that links fully static musl executables |
 
-| Output | What |
-|---|---|
-| `wasm32-wasi-ghc-native-9_10` | wasm32-wasi cross GHC: ghc-wasm-meta's derivation with our bindist as `src` |
-| `wasm32-wasi-cabal-native-9_10` | ghc-wasm-meta's matching cabal wrapper |
-| `all_native_9_10` | Same bundle as ghc-wasm-meta's `all_9_10` (wasi-sdk, wasmtime, cabal, node, ...) with our GHC |
-| `ghc-musl-native-9_10`, `-9_12`, `-9_14` | x86_64-linux only: GHC whose `-static -optl-static` (cabal `--enable-executable-static`) output is a fully static musl executable |
+Which systems actually have a bindist is whatever `sources.json` lists; the
+flake only exposes those. (`ghc-musl-native-9_12` and `-9_14` also exist.)
 
-Systems: x86_64-linux, aarch64-darwin (wasm); x86_64-linux (musl).
+The wasm outputs reuse ghc-wasm-meta (a flake input) and its pinned nixpkgs, so
+everything except the GHC bindist is identical to ghc-wasm-meta's.
+
+## Usage
 
 ```nix
 {
   inputs.ghc-int-native-nix.url = "github:tfausak/ghc-int-native-nix";
-  # devShell: packages = [ ghc-int-native-nix.packages.${system}.all_native_9_10 ];
+
+  outputs = { nixpkgs, ghc-int-native-nix, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      native = ghc-int-native-nix.packages.${system};
+    in {
+      # wasm: wasm32-wasi-ghc, wasm32-wasi-cabal, wasmtime, ...
+      devShells.${system}.wasm = pkgs.mkShell {
+        packages = [ native.all_native_9_10 ];
+      };
+
+      # Static Linux executables:
+      #   ghc -static -optl-static Main.hs
+      #   cabal build --enable-executable-static
+      devShells.${system}.static = pkgs.mkShell {
+        packages = [ native.ghc-musl-native-9_10 pkgs.cabal-install ];
+      };
+    };
 }
 ```
 
-## Where the musl GHC comes from
+For the static GHC, C libraries your packages link against must be static
+musl builds too (e.g. `pkgs.pkgsStatic.zlib`).
 
-Upstream GHC's release pipeline already publishes an integer-native, fully
-static Alpine bindist (`ghc-<version>-x86_64-alpine3_12-linux-static-int_native`).
+## Where the compilers come from
+
+**wasm** bindists are built here, by `.github/workflows/build.yml`, from the
+[haskell-wasm GHC fork]'s release branch (`ghc-9.10`). The fork carries wasm
+fixes that upstream tags may lack, so each release records the exact fork
+commit. The build follows GHC's own CI: it reads the branch's upstream wasm
+release job definition and changes only the bignum backend
+(`scripts/wasm-job-env.py`). Linux builds run in GHC's CI image; macOS builds
+run on the host with GHC's Nix toolchain. Releases are published on this
+repository's GitHub Releases as `wasm32-wasi-ghc-<version>-native-<YYYYMMDD>`.
+
+**musl** comes from upstream GHC: its release pipeline publishes an
+integer-native, fully static Alpine bindist
+(`ghc-<version>-x86_64-alpine3_12-linux-static-int_native`).
 `nix/ghc-musl-native.nix` fetches it from downloads.haskell.org (hash from
-upstream's `SHA256SUMS`, recorded in `sources.json` with `"upstream": true`)
-and installs it against nixpkgs' `pkgsStatic` musl toolchain. Nothing is built
-or hosted here for it. The flake check links `test/Bignum.hs` statically and
-looks for GMP, as for wasm.
+upstream's `SHA256SUMS`) and installs it against nixpkgs' `pkgsStatic` musl
+toolchain. Nothing is built or hosted here for it.
 
-## How the wasm bindists are made
+`sources.json` records every bindist: URL, hash, version and, for wasm, the
+GHC fork and ghc-wasm-meta commits.
 
-`.github/workflows/build.yml` (manual dispatch):
+## How "no GMP" is checked
 
-1. **build** (x86_64-linux and aarch64-darwin): checks out the haskell-wasm
-   GHC fork's release branch and builds it the way GHC's own CI does (in its
-   CI image on Linux, with its Nix toolchain on Darwin), using that branch's
-   upstream wasm release job definition with only the bignum backend changed
-   (`scripts/wasm-job-env.py`). The build fails if configure enables in-tree
-   GMP.
-2. **check**: installs the bindist as ghc-wasm-meta's `setup.sh` would, then
-   fails on any GMP: files in the bindist, `ghc-bignum` `extra-libraries`,
-   `__gmp*` symbols in installed libraries or the linked program, or wrong
-   output from `test/Bignum.hs` (which also prints the backend name).
-3. **release**: publishes an immutable release
-   `wasm32-wasi-ghc-<version>-native-<YYYYMMDD>` and opens a PR updating
-   `sources.json`.
-4. **verify**: runs `ci.yml` (`nix flake check`, which repeats the GMP checks
-   through the flake) on that PR's branch.
+`test/Bignum.hs` does `Integer` arithmetic and prints the bignum backend's
+name; its expected output (`test/Bignum.stdout`) starts with `native`. Each
+check compiles and runs it (under wasmtime for wasm; linked with
+`-static -optl-static` for musl, which must yield a statically linked
+executable), then fails on any of:
+
+- GMP files in the bindist (wasm, before release);
+- `gmp` in `ghc-bignum`'s or `ghc-internal`'s `extra-libraries`;
+- `__gmp*` symbols in any installed library (with a positive control, so an
+  empty search means something) or in the linked program.
+
+These run on each wasm bindist before it is released
+(`scripts/check-wasm-bindist.sh`), and as `nix flake check` for every output
+(`ci.yml`, on pull requests and `main`).
+
+## Maintenance
+
+**New wasm release** (e.g. the fork's `ghc-9.10` branch moved): run the
+`build` workflow from `main` (Actions → build → Run workflow, or
+`gh workflow run build.yml -f ghc_ref=ghc-9.10`). It builds both systems
+(about 75 minutes on Linux), checks them, publishes one release, opens a PR
+updating `sources.json`, and runs the flake checks against the published
+assets on that PR's branch. GitHub does not run CI on PRs opened by a
+workflow, so those checks appear in the build run, not on the PR. Merge the
+PR.
+
+Limits: one release per GHC version per UTC day (tags are immutable), and a
+release needs every system to succeed.
+
+**Another GHC series**: wasm needs only a `build` run with
+`ghc_ref=ghc-<series>`; the flake picks the series up from `sources.json`.
+For musl, add a `ghc-musl-native-<series>` entry to `sources.json` with the
+upstream URL and the SRI form of its `SHA256SUMS` hash.
+
+[ghc-wasm-meta]: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
+[haskell-wasm GHC fork]: https://gitlab.haskell.org/haskell-wasm/ghc
