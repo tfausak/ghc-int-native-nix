@@ -1,1 +1,13 @@
-{}
+{
+  "wasm32-wasi-ghc-native-9.10": {
+    "x86_64-linux": {
+      "ghcCommit": "1a13a1d336fabecc33fd88fa2f7b874ee2b6cf4b",
+      "ghcSubdir": "ghc-9.10.3.20261206-wasm32-wasi",
+      "ghcWasmMetaCommit": "6900cbe85411a6ee8a0b39b6696f224356b1f134",
+      "hash": "sha256-fo3ui0Pr91k84tVf2Td+cZrJlCJWNNUD22vAy0p0RWg=",
+      "release": "wasm32-wasi-ghc-9.10.3-native-20261207",
+      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.10.3-native-20261207/wasm32-wasi-ghc-native-9.10-x86_64-linux.tar.xz",
+      "version": "9.10.3.20261206"
+    }
+  }
+}
