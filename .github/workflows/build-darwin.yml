@@ -41,7 +41,13 @@ env:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # GHC 9.10's rts links with -Wl,-u,<ghc-internal symbol> and relies on
+    # -undefined dynamic_lookup, which macOS 26's linker ignores, so Cabal's
+    # foreign library check for rts fails ("Missing (or bad) C libraries: m,
+    # dl, ffi"). Fixed upstream in 9.12 and 9.14 only:
+    # https://gitlab.haskell.org/ghc/ghc/-/issues/26166. Build on macOS 15.
+    # The resulting GHC links programs fine on newer macOS (see check).
+    runs-on: macos-15
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
