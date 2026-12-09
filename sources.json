@@ -1,4 +1,14 @@
 {
+  "ghc-darwin-native-9.10": {
+    "aarch64-darwin": {
+      "ghcCommit": "3f4d7d38b9661435bdde981451ac50c4335ed090",
+      "ghcSubdir": "ghc-9.10.3-aarch64-apple-darwin",
+      "hash": "sha256-KjzXTP5PsmlRkDFLzY/HzfrTcbaH6eJvbZNaCYrPm1I=",
+      "release": "ghc-darwin-9.10.3-native-20261209",
+      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/ghc-darwin-9.10.3-native-20261209/ghc-darwin-native-9.10-aarch64-darwin.tar.xz",
+      "version": "9.10.3"
+    }
+  },
   "ghc-musl-native-9.10": {
     "x86_64-linux": {
       "hash": "sha256-Dzz0kgVPxX21lgVH4FMmMsRHUUf9/PKdp7JvvEQHCV0=",
