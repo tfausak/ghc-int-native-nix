@@ -29,7 +29,7 @@ two gaps: wasm and static musl.
 | `ghc-musl-native-9_10` | x86_64-linux | GHC 9.10.3 that links fully static musl executables |
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
-flake only exposes those. (`ghc-musl-native-9_12` and `-9_14` also exist.)
+flake only exposes those.
 
 The wasm outputs reuse ghc-wasm-meta (a flake input) and its pinned nixpkgs, so
 everything except the GHC bindist is identical to ghc-wasm-meta's.
@@ -116,10 +116,11 @@ PR.
 Limits: one release per GHC version per UTC day (tags are immutable), and a
 release needs every system to succeed.
 
-**Another GHC series**: wasm needs only a `build` run with
-`ghc_ref=ghc-<series>`; the flake picks the series up from `sources.json`.
-For musl, add a `ghc-musl-native-<series>` entry to `sources.json` with the
-upstream URL and the SRI form of its `SHA256SUMS` hash.
+**Another GHC series**: the flake carries one series at a time. wasm needs
+only a `build` run with `ghc_ref=ghc-<series>`; the flake picks the series up
+from `sources.json`. For musl, add a `ghc-musl-native-<series>` entry to
+`sources.json` with the upstream URL and the SRI form of its `SHA256SUMS`
+hash. Once consumers have moved, remove the old series' entries.
 
 [ghc-wasm-meta]: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
 [haskell-wasm GHC fork]: https://gitlab.haskell.org/haskell-wasm/ghc
