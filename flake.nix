@@ -4,6 +4,15 @@
   # ghc-wasm-meta supplies the wasm GHC derivation, wrappers and tools
   # (wasi-sdk, wasmtime, cabal, ...). We only swap in our own GHC bindist, and
   # use ghc-wasm-meta's own nixpkgs so everything else is identical to theirs.
+  # CI pushes every package to this cache from main. Hits need the exact store
+  # paths CI built, so do not override this flake's inputs with `follows`.
+  nixConfig = {
+    extra-substituters = [ "https://tfausak.cachix.org" ];
+    extra-trusted-public-keys = [
+      "tfausak.cachix.org-1:De2UA/+hOi8kIAUC/6Byb33XQj5lTVY2JzERcNf+k/I="
+    ];
+  };
+
   inputs.ghc-wasm-meta.url = "github:haskell-wasm/ghc-wasm-meta";
 
   outputs =
