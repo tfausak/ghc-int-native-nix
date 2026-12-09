@@ -1,6 +1,10 @@
 # Evaluate the flake and run its checks, which fetch each published bindist
 # for the runner's system, compile and run an Integer program, and look for
 # GMP. Also called by build.yml on the sources.json branch it creates.
+#
+# On main (push or manual run), every package for the runner's system is also
+# built and pushed to the Cachix cache, so consumers substitute the compilers
+# instead of installing them. Elsewhere the cache is read-only.
 name: ci
 
 on:
@@ -30,5 +34,16 @@ jobs:
         with:
           ref: ${{ inputs.ref || '' }}
       - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: tfausak
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.ref) }}
       - run: nix flake check --all-systems --no-build
       - run: nix flake check -L
+      - name: Build all packages
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix eval --json ".#packages.$system" --apply builtins.attrNames \
+            | jq -r --arg s "$system" '.[] | ".#packages.\($s).\(.)"' \
+            | xargs nix build -L --no-link

@@ -64,6 +64,30 @@ everything except the GHC bindist is identical to ghc-wasm-meta's.
 For the static GHC, C libraries your packages link against must be static
 musl builds too (e.g. `pkgs.pkgsStatic.zlib`).
 
+## Binary cache
+
+CI builds every output on `main` and pushes it to the
+[`tfausak` Cachix cache](https://tfausak.cachix.org), so the compilers are
+downloaded already installed instead of being installed from the bindist on
+each machine. The flake's `nixConfig` lists the cache; Nix asks before using
+it unless you are a trusted user. To configure it yourself (e.g. in
+`nix.conf` or a NixOS module):
+
+```
+extra-substituters = https://tfausak.cachix.org
+extra-trusted-public-keys = tfausak.cachix.org-1:De2UA/+hOi8kIAUC/6Byb33XQj5lTVY2JzERcNf+k/I=
+```
+
+or run `cachix use tfausak`.
+
+**Do not override this flake's inputs with `follows`** (e.g.
+`ghc-int-native-nix.inputs.ghc-wasm-meta.follows = ...`). The cache only has
+the exact store paths CI built from this flake's own lock file. Another
+nixpkgs changes every path: the musl GHC's settings record the C compiler of
+`pkgsStatic` from whichever nixpkgs evaluates it, and the wasm bundle is built
+from ghc-wasm-meta's nixpkgs. With `follows` you get correct compilers, but
+nothing comes from the cache.
+
 ## Where the compilers come from
 
 **wasm** bindists are built here, by `.github/workflows/build.yml`, from the
