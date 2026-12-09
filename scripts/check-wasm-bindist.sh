@@ -65,7 +65,8 @@ find "$libdir/.." \( -name '*.a' -o -name '*.o' \) -print0 \
   | xargs -0 "$NM" -A 2>/dev/null > "$work/symbols.txt" || true
 grep -Eq '_integerAdd_(info|closure)' "$work/symbols.txt" \
   || fail "positive control: integerAdd not found; nm output is not trustworthy"
-if grep -E '__gmp[nzq]_' "$work/symbols.txt" | head -20 | grep .; then
+if grep -E '__gmp[nzq]_' "$work/symbols.txt" > "$work/matches.txt"; then
+  head -20 "$work/matches.txt"
   fail "GMP symbols in installed libraries (first 20 above)"
 fi
 pass "no GMP symbols in $(wc -l < "$work/symbols.txt") symbol lines"
