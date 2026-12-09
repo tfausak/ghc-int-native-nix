@@ -14,10 +14,13 @@ so nothing they produce links GMP. They are prebuilt and fetched with
   flavours (`9.10`, ...) and every other host use GMP.
 - nixpkgs has `pkgsMusl.haskell.compiler.native-bignum.*`, but it is not in
   cache.nixos.org, so using it means building GHC.
+- Upstream publishes integer-native bindists only for static musl Linux and
+  Windows. Every macOS GHC outside Nix uses GMP, so a macOS executable built
+  for distribution statically links it.
 
-For non-wasm, non-static builds (dev shells, CI), use nixpkgs'
-`haskell.compiler.native-bignum.ghc9103`, which is cached. This flake fills the
-two gaps: wasm and static musl.
+For Linux dev shells and CI, nixpkgs' `haskell.compiler.native-bignum.ghc9103`
+is cached and fine. This flake fills the gaps: wasm, static musl, and a macOS
+bindist that works without Nix.
 
 ## Outputs
 
@@ -27,6 +30,7 @@ two gaps: wasm and static musl.
 | `wasm32-wasi-cabal-native-9_10` | same | ghc-wasm-meta's matching `wasm32-wasi-cabal` wrapper |
 | `all_native_9_10` | same | Same bundle as ghc-wasm-meta's `all_9_10` (GHC, cabal, wasi-sdk, wasmtime, node, binaryen, ...) with our GHC |
 | `ghc-musl-native-9_10` | x86_64-linux | GHC 9.10.3 that links fully static musl executables |
+| `ghc-darwin-native-9_10` | aarch64-darwin | GHC 9.10.3 for macOS, from our bindist |
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.
@@ -64,6 +68,21 @@ everything except the GHC bindist is identical to ghc-wasm-meta's.
 For the static GHC, C libraries your packages link against must be static
 musl builds too (e.g. `pkgs.pkgsStatic.zlib`).
 
+On macOS, `ghc-darwin-native-9_10` works in a dev shell, but executables it
+builds load libffi and libiconv from the Nix store, as with any Nix GHC. For an
+executable to distribute, install the release tarball without Nix; its
+executables load only `/usr/lib` libraries:
+
+```sh
+url=$(jq -r '."ghc-darwin-native-9.10"."aarch64-darwin".url' sources.json)
+curl -fsSL "$url" | tar xJ
+cd ghc-9.10.3-*
+./configure --prefix="$HOME/.ghc-native" && make install
+```
+
+Check the download against the `hash` in `sources.json` (SRI, base64
+SHA-256).
+
 ## Binary cache
 
 CI builds every output on `main` and pushes it to the
@@ -95,7 +114,7 @@ nothing comes from the cache.
 fixes that upstream tags may lack, so each release records the exact fork
 commit. The build follows GHC's own CI: it reads the branch's upstream wasm
 release job definition and changes only the bignum backend
-(`scripts/wasm-job-env.py`). Linux builds run in GHC's CI image; macOS builds
+(`scripts/job-env.py`). Linux builds run in GHC's CI image; macOS builds
 run on the host with GHC's Nix toolchain. Releases are published on this
 repository's GitHub Releases as `wasm32-wasi-ghc-<version>-native-<YYYYMMDD>`.
 
@@ -106,8 +125,17 @@ integer-native, fully static Alpine bindist
 upstream's `SHA256SUMS`) and installs it against nixpkgs' `pkgsStatic` musl
 toolchain. Nothing is built or hosted here for it.
 
-`sources.json` records every bindist: URL, hash, version and, for wasm, the
-GHC fork and ghc-wasm-meta commits.
+**macOS** bindists are built here, by `.github/workflows/build-darwin.yml`,
+from an upstream GHC release tag (`ghc-9.10.3-release`). The build follows
+the tag's own `release-aarch64-darwin-release` job, changing only the bignum
+backend (`scripts/job-env.py`): it runs on the host with the Nix toolchain from
+the tag's `.gitlab/darwin/toolchain.nix`, linking against the macOS SDK, so the
+bindist is like upstream's and needs no Nix. Releases are published as
+`ghc-darwin-<version>-native-<YYYYMMDD>`. `nix/ghc-darwin-native.nix`
+installs the same tarball against nixpkgs' toolchain.
+
+`sources.json` records every bindist: URL, hash, version and, for the ones
+built here, the GHC commit (and, for wasm, the ghc-wasm-meta commit).
 
 ## How "no GMP" is checked
 
@@ -115,16 +143,19 @@ GHC fork and ghc-wasm-meta commits.
 name; its expected output (`test/Bignum.stdout`) starts with `native`. Each
 check compiles and runs it (under wasmtime for wasm; linked with
 `-static -optl-static` for musl, which must yield a statically linked
-executable), then fails on any of:
+executable; on macOS, checked with `otool -L`), then fails on any of:
 
 - GMP files in the bindist (wasm, before release);
 - `gmp` in `ghc-bignum`'s or `ghc-internal`'s `extra-libraries`;
 - `__gmp*` symbols in any installed library (with a positive control, so an
   empty search means something) or in the linked program.
 
-These run on each wasm bindist before it is released
-(`scripts/check-wasm-bindist.sh`), and as `nix flake check` for every output
-(`ci.yml`, on pull requests and `main`).
+These run on each bindist built here before it is released
+(`scripts/check-wasm-bindist.sh`, `scripts/check-darwin-bindist.sh`), and as
+`nix flake check` for every output (`ci.yml`, on pull requests and `main`).
+The macOS bindist check runs on a runner without Nix, installs with
+`./configure && make install`, and also fails if anything installed mentions
+`/nix/store` or if the program loads a library outside `/usr/lib`.
 
 ## Maintenance
 
@@ -137,14 +168,19 @@ assets on that PR's branch. GitHub does not run CI on PRs opened by a
 workflow, so those checks appear in the build run, not on the PR. Merge the
 PR.
 
-Limits: one release per GHC version per UTC day (tags are immutable), and a
-release needs every system to succeed.
+**New macOS release** (e.g. a new upstream tag): run the `build-darwin`
+workflow (`gh workflow run build-darwin.yml -f ghc_ref=ghc-9.10.3-release`).
+It builds, checks, publishes, and opens a `sources.json` PR the same way.
+
+Limits: one release per artifact, GHC version and UTC day (tags are
+immutable), and a release needs every system to succeed.
 
 **Another GHC series**: the flake carries one series at a time. wasm needs
 only a `build` run with `ghc_ref=ghc-<series>`; the flake picks the series up
 from `sources.json`. For musl, add a `ghc-musl-native-<series>` entry to
 `sources.json` with the upstream URL and the SRI form of its `SHA256SUMS`
-hash. Once consumers have moved, remove the old series' entries.
+hash. For macOS, run `build-darwin` with `ghc_ref=ghc-<version>-release`.
+Once consumers have moved, remove the old series' entries.
 
 [ghc-wasm-meta]: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
 [haskell-wasm GHC fork]: https://gitlab.haskell.org/haskell-wasm/ghc

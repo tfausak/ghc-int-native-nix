@@ -99,7 +99,7 @@ jobs:
       - name: Derive build environment from upstream job
         id: env
         run: |
-          python3 -I scripts/wasm-job-env.py ghc "$SYSTEM" ghc/job-pre.sh > job.env
+          python3 -I scripts/job-env.py ghc wasm32-wasi-ghc-native "$SYSTEM" ghc/job-pre.sh > job.env
           echo "GHC_WASM_META_BRANCH=$GHC_WASM_META_COMMIT" >> job.env
           cat job.env
           echo "ci_image=$(sed -n 's/^CI_IMAGE=//p' job.env)" >> "$GITHUB_OUTPUT"
@@ -116,7 +116,7 @@ jobs:
             -v "$PWD/scripts:/scripts:ro" \
             -w /build \
             "${{ steps.env.outputs.ci_image }}" \
-            bash /scripts/build-wasm-bindist.sh job-pre.sh
+            bash /scripts/build-bindist.sh job-pre.sh
           # The container chowns the checkout to its own user; take it back.
           sudo chown -R "$(id -u):$(id -g)" ghc
           echo "TOTAL_BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
@@ -138,7 +138,7 @@ jobs:
             set +a
             export CI_JOB_ID="gha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
             cd ghc
-            ../scripts/build-wasm-bindist.sh job-pre.sh "$PWD/../ghc-wasm-meta"
+            ../scripts/build-bindist.sh job-pre.sh "$PWD/../ghc-wasm-meta"
           )
           echo "TOTAL_BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
@@ -241,7 +241,7 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/publish-release.sh artifacts
+        run: scripts/publish-release.sh artifacts wasm32-wasi-ghc-native
 
       - name: Open sources.json PR
         id: pr

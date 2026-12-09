@@ -1,0 +1,195 @@
+# Build an integer-native aarch64-darwin GHC from an upstream release tag,
+# check it on a clean runner without Nix, publish it as an immutable GitHub
+# release, open a PR recording it in sources.json, and run the flake checks
+# against the published asset.
+#
+# The build uses GHC's own CI recipe and aarch64-darwin release job
+# definition (read from the checked-out tag) and changes only the bignum
+# backend. As upstream does, it runs on the host with the toolchain from the
+# tag's .gitlab/darwin/toolchain.nix, so the bindist is like upstream's: it
+# installs with ./configure && make install and its executables load only
+# system libraries.
+name: build-darwin
+
+on:
+  workflow_dispatch:
+    inputs:
+      ghc_ref:
+        description: Tag, branch or commit of gitlab.haskell.org/ghc/ghc
+        default: ghc-9.10.3-release
+      publish:
+        description: Publish a release and open a sources.json PR
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ghc_ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # -eo pipefail
+
+env:
+  ARTIFACT: ghc-darwin-native
+  SYSTEM: aarch64-darwin
+  GHC_REPO: https://gitlab.haskell.org/ghc/ghc.git
+  GHC_REF: ${{ inputs.ghc_ref }}
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf "$HOME/Library/Android" /Users/runner/hostedtoolcache || true
+          df -h /
+
+      - name: Fetch GHC
+        run: |
+          git init -q ghc
+          git -C ghc fetch -q --depth 1 "$GHC_REPO" "$GHC_REF"
+          git -C ghc checkout -q FETCH_HEAD
+          git -C ghc submodule update -q --init --recursive --jobs 8
+          git -C ghc log -1 --format='%H %cd %s'
+          echo "GHC_COMMIT=$(git -C ghc rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Derive build environment from upstream job
+        id: env
+        run: |
+          python3 -I scripts/job-env.py ghc "$ARTIFACT" "$SYSTEM" ghc/job-pre.sh > job.env
+          cat job.env
+          echo "bin_dist_name=$(sed -n 's/^BIN_DIST_NAME=//p' job.env)" >> "$GITHUB_OUTPUT"
+
+      - uses: cachix/install-nix-action@v32
+
+      - name: Build bindist (on the host with GHC's Nix toolchain)
+        run: |
+          start=$(date +%s)
+          (
+            set -a
+            while IFS= read -r line; do export "${line?}"; done < job.env
+            set +a
+            export CI_JOB_ID="gha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            cd ghc
+            ../scripts/build-bindist.sh job-pre.sh
+          )
+          echo "TOTAL_BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Record build info
+        env:
+          BIN_DIST_NAME: ${{ steps.env.outputs.bin_dist_name }}
+        run: |
+          mkdir out
+          mv "ghc/$BIN_DIST_NAME.tar.xz" out/
+          cp ghc/phase-timings.tsv out/
+          hash="sha256-$(openssl dgst -sha256 -binary "out/$BIN_DIST_NAME.tar.xz" | base64)"
+          subdir=$(tar tJf "out/$BIN_DIST_NAME.tar.xz" | awk -F/ 'NR == 1 { print $1 }')
+          jq -n \
+            --arg system "$SYSTEM" \
+            --arg ghc_ref "$GHC_REF" --arg ghc_commit "$GHC_COMMIT" \
+            --arg name "$BIN_DIST_NAME" --arg hash "$hash" \
+            --arg subdir "$subdir" --argjson seconds "$TOTAL_BUILD_SECONDS" \
+            --rawfile timings out/phase-timings.tsv \
+            '{system: $system, ghc_ref: $ghc_ref, ghc_commit: $ghc_commit,
+              bin_dist_name: $name, ghcSubdir: $subdir, sriHash: $hash,
+              total_build_seconds: $seconds, phase_timings: $timings}' \
+            > out/build-info.json
+          cat out/build-info.json
+          {
+            echo "### Build ($SYSTEM)"
+            echo
+            echo "- GHC \`$GHC_REF\` @ \`$GHC_COMMIT\`"
+            echo "- Bindist \`$subdir\`, \`$hash\`"
+            echo "- Total build time: $((TOTAL_BUILD_SECONDS / 60)) min"
+            echo
+            echo '```'
+            cat out/phase-timings.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bindist-aarch64-darwin
+          path: out/
+          if-no-files-found: error
+
+  # A fresh runner with no Nix: what a consumer's macOS release job sees.
+  check:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bindist-aarch64-darwin
+          path: out
+
+      - name: Check bindist
+        run: |
+          name=$(jq -r .bin_dist_name out/build-info.json)
+          scripts/check-darwin-bindist.sh "out/$name.tar.xz" test 2>&1 | tee check.log
+          { echo "### Check ($SYSTEM)"; echo; echo '```'; grep -E '^(ok|FAIL|ALL)' check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: check
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+      branch: ${{ steps.pr.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bindist-*
+          path: artifacts
+
+      - name: Publish release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh artifacts "$ARTIFACT"
+
+      - name: Open sources.json PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        run: |
+          branch="sources/$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add sources.json
+          git commit -m "Record $TAG in sources.json"
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          body="Adds the assets of release [$TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG).
+
+          PRs opened by this workflow do not trigger other workflows; the flake checks
+          for this branch ran in the \`verify\` job of
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if ! gh pr create --base "${{ github.ref_name }}" --head "$branch" \
+              --title "Record $TAG in sources.json" --body "$body"; then
+            echo "::warning::Could not open a PR (is 'Allow GitHub Actions to create pull requests' enabled?). Open one from $branch: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$branch?expand=1"
+          fi
+
+  verify:
+    needs: release
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.release.outputs.branch }}

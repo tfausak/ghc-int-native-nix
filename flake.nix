@@ -105,7 +105,8 @@
                   | xargs -0 llvm-nm -A 2>/dev/null > symbols.txt || true
                 grep -Eq '_integerAdd_(info|closure)' symbols.txt \
                   || fail "positive control: integerAdd not found; nm output is not trustworthy"
-                if grep -E '__gmp[nzq]_' symbols.txt | head -20 | grep .; then
+                if grep -E '__gmp[nzq]_' symbols.txt > matches.txt; then
+                  head -20 matches.txt
                   fail "GMP symbols in installed libraries"
                 fi
 
@@ -143,21 +144,27 @@
               source = sources."ghc-musl-native-${series}".${system};
             };
 
-          # Link a fully static Integer program, run it, and look for GMP.
-          muslNoGmpCheck =
-            series: ghc:
-            pkgs.runCommand "ghc-musl-native-${series}-no-gmp"
+          # Compile and run an Integer program with a native (non-wasm) GHC,
+          # and look for GMP in its package database, its libraries and the
+          # program. `postLink` runs in the directory holding `bignum`.
+          nativeNoGmpCheck =
+            {
+              name,
+              ghc,
+              ghcFlags,
+              postLink ? "",
+              nativeBuildInputs ? [ ],
+            }:
+            pkgs.runCommand "${name}-no-gmp"
               {
-                nativeBuildInputs = [
-                  ghc
-                  pkgs.file
-                ];
+                nativeBuildInputs = [ ghc ] ++ nativeBuildInputs;
               }
               ''
                 export HOME=$TMPDIR
                 set -euo pipefail
                 fail() { echo "FAIL: $*" >&2; exit 1; }
-                nm=${ghc.cc.bintools}/bin/${ghc.cc.targetPrefix}nm
+                bintools=${ghc.cc.bintools}/bin/${ghc.cc.targetPrefix}
+                nm=''${bintools}nm
 
                 # Newer GHCs implement bignum in ghc-internal; check both.
                 for p in ghc-bignum ghc-internal; do
@@ -171,23 +178,38 @@
                   | xargs -0 "$nm" -A 2>/dev/null > symbols.txt || true
                 grep -Eq '_integerAdd_(info|closure)' symbols.txt \
                   || fail "positive control: integerAdd not found; nm output is not trustworthy"
-                if grep -E '__gmp[nzq]_' symbols.txt | head -20 | grep .; then
+                if grep -E '__gmp[nzq]_' symbols.txt > matches.txt; then
+                  head -20 matches.txt
                   fail "GMP symbols in installed libraries"
                 fi
 
                 cp ${./test/Bignum.hs} Bignum.hs
-                ghc -O -static -optl-static -package ghc-bignum Bignum.hs -o bignum
-                file bignum
-                file bignum | grep -q 'statically linked' || fail "bignum is not statically linked"
+                ghc -O ${ghcFlags} -package ghc-bignum Bignum.hs -o bignum
+                ${postLink}
                 ./bignum > out.txt
                 diff -u ${./test/Bignum.stdout} out.txt || fail "program output differs"
                 "$nm" bignum > bignum-symbols.txt
-                if grep -E '__gmp[nzq]_' bignum-symbols.txt | head -20 | grep .; then
+                if grep -E '__gmp[nzq]_' bignum-symbols.txt > matches.txt; then
+                  head -20 matches.txt
                   fail "GMP symbols in linked bignum"
                 fi
 
                 touch $out
               '';
+
+          # Link a fully static Integer program, run it, and look for GMP.
+          muslNoGmpCheck =
+            series: ghc:
+            nativeNoGmpCheck {
+              name = "ghc-musl-native-${series}";
+              inherit ghc;
+              ghcFlags = "-static -optl-static";
+              nativeBuildInputs = [ pkgs.file ];
+              postLink = ''
+                file bignum
+                file bignum | grep -q 'statically linked' || fail "bignum is not statically linked"
+              '';
+            };
 
           musl = map (
             series:
@@ -200,11 +222,45 @@
               checks."ghc-musl-native-${s}" = muslNoGmpCheck series ghc;
             }
           ) (seriesOf "ghc-musl-native-" system);
+
+          ghc-darwin-native =
+            series:
+            pkgs.callPackage ./nix/ghc-darwin-native.nix {
+              source = sources."ghc-darwin-native-${series}".${system};
+            };
+
+          # Link an Integer program, run it, and look for GMP, including in
+          # the dylibs it loads.
+          darwinNoGmpCheck =
+            series: ghc:
+            nativeNoGmpCheck {
+              name = "ghc-darwin-native-${series}";
+              inherit ghc;
+              ghcFlags = "";
+              postLink = ''
+                "''${bintools}otool" -L bignum
+                if "''${bintools}otool" -L bignum | grep -i gmp; then
+                  fail "bignum loads GMP"
+                fi
+              '';
+            };
+
+          darwin = map (
+            series:
+            let
+              s = attrSuffix series;
+              ghc = ghc-darwin-native series;
+            in
+            {
+              packages."ghc-darwin-native-${s}" = ghc;
+              checks."ghc-darwin-native-${s}" = darwinNoGmpCheck series ghc;
+            }
+          ) (seriesOf "ghc-darwin-native-" system);
         in
         lib.foldl' lib.recursiveUpdate {
           packages = { };
           checks = { };
-        } (wasm ++ musl);
+        } (wasm ++ musl ++ darwin);
 
       bySystem = lib.genAttrs systems perSystem;
     in

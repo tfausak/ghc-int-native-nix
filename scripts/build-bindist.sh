@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Build an integer-native wasm32-wasi GHC bindist the same way upstream's wasm
-# release job does: inside GHC's CI image on Linux, on the host on Darwin.
+# Build an integer-native GHC bindist the same way upstream's release job
+# does: inside GHC's CI image on Linux, on the host on Darwin (where ci.sh
+# takes its toolchain from Nix).
 #
 # Run from the root of a GHC checkout with the variables printed by
-# wasm-job-env.py plus GHC_WASM_META_BRANCH set. Arguments: the PRE_SCRIPT
-# written by wasm-job-env.py and, on Darwin, a ghc-wasm-meta checkout.
-# Writes "$BIN_DIST_NAME.tar.xz" and "phase-timings.tsv" to the checkout root.
+# job-env.py set, plus GHC_WASM_META_BRANCH for wasm. Arguments: the
+# PRE_SCRIPT written by job-env.py and, for wasm on Darwin, a ghc-wasm-meta
+# checkout. Writes "$BIN_DIST_NAME.tar.xz" and "phase-timings.tsv" to the
+# checkout root.
 set -euo pipefail
 
 pre_script=$1
 meta_dir=${2:-}
 
-: "${BIN_DIST_NAME:?}" "${BIGNUM_BACKEND:?}" "${CROSS_TARGET:?}" "${GHC_WASM_META_BRANCH:?}"
+: "${BIN_DIST_NAME:?}" "${BIGNUM_BACKEND:?}"
+wasm=
+if [[ "${CROSS_TARGET:-}" == wasm32-wasi* ]]; then
+  wasm=1
+  : "${GHC_WASM_META_BRANCH:?}"
+fi
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -24,7 +31,7 @@ echo "--- job pre-script:"
 cat "$pre_script"
 bash -euo pipefail "$pre_script"
 
-if [[ "$(uname)" == Darwin ]]; then
+if [[ -n "$wasm" && "$(uname)" == Darwin ]]; then
   # On Darwin, ci.sh discards the job's CONFIGURE_ARGS and takes the default
   # from ghc-wasm-meta's env file, which includes --with-intree-gmp. Install
   # that env where ci.sh looks for it (so ci.sh skips its own copy), pinned
