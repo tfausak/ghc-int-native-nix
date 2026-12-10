@@ -76,7 +76,8 @@ stdenv.mkDerivation {
     # ld64 cannot read the archives `ar -L` makes with llvm-ar.
     # https://gitlab.haskell.org/ghc/ghc/-/issues/23188
     sed -i -e 's/,("ar supports -L", "YES")/,("ar supports -L", "NO")/' "$out/lib/ghc-${version}/lib/settings"
-  '';
+  ''
+  + import ./trim.nix { };
 
   postFixup = ''
     package_db=("$out"/lib/ghc-*/lib/package.conf.d)
