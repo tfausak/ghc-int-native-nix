@@ -54,5 +54,25 @@
       "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.10.3-native-20261208/wasm32-wasi-ghc-native-9.10-x86_64-linux.tar.xz",
       "version": "9.10.3.20261206"
     }
+  },
+  "wasm32-wasi-ghc-native-9.12": {
+    "aarch64-darwin": {
+      "ghcCommit": "7d0525c2a64b64dabb2b5a02a662c685fa7bb909",
+      "ghcSubdir": "ghc-9.12.4.20261206-wasm32-wasi",
+      "ghcWasmMetaCommit": "7e3cf3d0c0c389a2909b9230632d9b5d4d004ef8",
+      "hash": "sha256-A2SLHyXoQ0g+2gCMv1C0WT6oRdRddGLNyP9B69ntWmg=",
+      "release": "wasm32-wasi-ghc-9.12.4-native-20261210",
+      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.12.4-native-20261210/wasm32-wasi-ghc-native-9.12-aarch64-darwin.tar.xz",
+      "version": "9.12.4.20261206"
+    },
+    "x86_64-linux": {
+      "ghcCommit": "7d0525c2a64b64dabb2b5a02a662c685fa7bb909",
+      "ghcSubdir": "ghc-9.12.4.20261206-wasm32-wasi",
+      "ghcWasmMetaCommit": "7e3cf3d0c0c389a2909b9230632d9b5d4d004ef8",
+      "hash": "sha256-dFb8BdHSKRFkViucOZC3vOH9ysW0iBjwVzXtKjlJKJY=",
+      "release": "wasm32-wasi-ghc-9.12.4-native-20261210",
+      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.12.4-native-20261210/wasm32-wasi-ghc-native-9.12-x86_64-linux.tar.xz",
+      "version": "9.12.4.20261206"
+    }
   }
 }
