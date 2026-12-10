@@ -238,8 +238,8 @@
               inherit ghc;
               ghcFlags = "";
               postLink = ''
-                "''${bintools}otool" -L bignum
-                if "''${bintools}otool" -L bignum | grep -i gmp; then
+                "${ghc.cc.bintools.bintools}/bin/otool" -L bignum
+                if "${ghc.cc.bintools.bintools}/bin/otool" -L bignum | grep -i gmp; then
                   fail "bignum loads GMP"
                 fi
               '';
