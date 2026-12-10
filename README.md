@@ -35,6 +35,12 @@ bindist that works without Nix.
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.
 
+The packages leave out what their one consumer does not use, which keeps them
+(and the binary cache) about a third of their size: documentation, profiling
+libraries (`-prof` fails; profile with another GHC, such as nixpkgs'), and,
+for wasm, the dynamic libraries that only Template Haskell and GHCi use
+(`nix/trim.nix`). The release bindists are complete.
+
 The wasm outputs reuse ghc-wasm-meta (a flake input) and its pinned nixpkgs, so
 everything except the GHC bindist is identical to ghc-wasm-meta's.
 
@@ -88,7 +94,9 @@ SHA-256).
 CI builds every output on `main` and pushes it to the
 [`tfausak` Cachix cache](https://tfausak.cachix.org), so the compilers are
 downloaded already installed instead of being installed from the bindist on
-each machine. The flake's `nixConfig` lists the cache; Nix asks before using
+each machine. The exception is the macOS GHC, which takes only minutes to
+install from its bindist; leaving it out keeps the cache within Cachix's free
+plan. The flake's `nixConfig` lists the cache; Nix asks before using
 it unless you are a trusted user. To configure it yourself (e.g. in
 `nix.conf` or a NixOS module):
 

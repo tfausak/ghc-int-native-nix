@@ -46,6 +46,8 @@ stdenvNoCC.mkDerivation {
   # for static executables (they have no RPATH to audit).
   noAuditTmpdir = true;
 
+  postInstall = import ./trim.nix { };
+
   passthru = { inherit cc; };
 
   meta = {

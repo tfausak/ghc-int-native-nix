@@ -53,13 +53,15 @@
             let
               src = sources."wasm32-wasi-ghc-native-${series}".${system};
             in
-            (pkgs.callPackage "${ghc-wasm-meta}/pkgs/wasm32-wasi-ghc.nix" { flavour = series; }).overrideAttrs {
-              name = "wasm32-wasi-ghc-native-${series}";
-              src = pkgs.fetchurl { inherit (src) url hash; };
-              passthru = {
-                inherit (src) version ghcCommit ghcWasmMetaCommit;
-              };
-            };
+            (pkgs.callPackage "${ghc-wasm-meta}/pkgs/wasm32-wasi-ghc.nix" { flavour = series; }).overrideAttrs
+              (old: {
+                name = "wasm32-wasi-ghc-native-${series}";
+                src = pkgs.fetchurl { inherit (src) url hash; };
+                postInstall = old.postInstall + import ./nix/trim.nix { dynamic = false; };
+                passthru = {
+                  inherit (src) version ghcCommit ghcWasmMetaCommit;
+                };
+              });
 
           # Same bundle as ghc-wasm-meta's `all_<flavour>`, with our GHC.
           all =
