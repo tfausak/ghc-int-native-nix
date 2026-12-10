@@ -52,3 +52,22 @@ jobs:
           nix eval --json ".#packages.$system" --apply builtins.attrNames \
             | jq -r --arg s "$system" '.[] | ".#packages.\($s).\(.)"' \
             | xargs nix build -L --no-link
+      # Pin each pushed package, keeping only its latest revision, so Cachix's
+      # garbage collection (least recently used first, once the cache is full)
+      # never evicts the current compilers, only paths main no longer builds.
+      # Pinning needs the path in the cache, so push it first (a no-op for
+      # paths already there).
+      - name: Pin packages in Cachix
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.ref
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          system=$(nix eval --impure --raw --expr builtins.currentSystem)
+          nix eval --json ".#packages.$system" --apply 'ps: builtins.mapAttrs (_: p: p.outPath) ps' \
+            | jq -r 'to_entries[] | "\(.key) \(.value)"' \
+            | while read -r name path; do
+                # Not pushed (see pushFilter).
+                case $name in ghc-darwin-native-*) continue ;; esac
+                cachix push tfausak "$path"
+                cachix pin tfausak "$system-$name" "$path" --keep-revisions 1
+              done
