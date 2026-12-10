@@ -26,11 +26,13 @@ bindist that works without Nix.
 
 | Output | Systems | What |
 |---|---|---|
-| `wasm32-wasi-ghc-native-9_10` | x86_64-linux, aarch64-darwin | wasm32-wasi cross GHC 9.10: ghc-wasm-meta's own derivation with our bindist as `src` |
-| `wasm32-wasi-cabal-native-9_10` | same | ghc-wasm-meta's matching `wasm32-wasi-cabal` wrapper |
-| `all_native_9_10` | same | Same bundle as ghc-wasm-meta's `all_9_10` (GHC, cabal, wasi-sdk, wasmtime, node, binaryen, ...) with our GHC |
-| `ghc-musl-native-9_10` | x86_64-linux | GHC 9.10.3 that links fully static musl executables |
-| `ghc-darwin-native-9_10` | aarch64-darwin | GHC 9.10.3 for macOS, from our bindist |
+| `wasm32-wasi-ghc-native-<series>` | x86_64-linux, aarch64-darwin | wasm32-wasi cross GHC: ghc-wasm-meta's own derivation with our bindist as `src` |
+| `wasm32-wasi-cabal-native-<series>` | same | ghc-wasm-meta's matching `wasm32-wasi-cabal` wrapper |
+| `all_native_<series>` | same | Same bundle as ghc-wasm-meta's `all_<series>` (GHC, cabal, wasi-sdk, wasmtime, node, binaryen, ...) with our GHC |
+| `ghc-musl-native-<series>` | x86_64-linux | GHC that links fully static musl executables |
+| `ghc-darwin-native-<series>` | aarch64-darwin | GHC for macOS, from our bindist |
+
+`<series>` is `9_10` (GHC 9.10.3) or `9_12` (GHC 9.12.4).
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.
@@ -118,12 +120,12 @@ nothing comes from the cache.
 ## Where the compilers come from
 
 **wasm** bindists are built here, by `.github/workflows/build.yml`, from the
-[haskell-wasm GHC fork]'s release branch (`ghc-9.10`). The fork carries wasm
-fixes that upstream tags may lack, so each release records the exact fork
-commit. The build follows GHC's own CI: it reads the branch's upstream wasm
-release job definition and changes only the bignum backend
-(`scripts/job-env.py`). Linux builds run in GHC's CI image; macOS builds
-run on the host with GHC's Nix toolchain. Releases are published on this
+[haskell-wasm GHC fork]'s release branches (`ghc-9.10`, `ghc-9.12`). The fork
+carries wasm fixes that upstream tags may lack, so each release records the
+exact fork commit. The build follows GHC's own CI: it reads the branch's
+upstream wasm release job definition and changes only the bignum backend
+(`scripts/job-env.py`). Linux builds run in GHC's CI image; macOS builds run
+on the host with GHC's Nix toolchain. Releases are published on this
 repository's GitHub Releases as `wasm32-wasi-ghc-<version>-native-<YYYYMMDD>`.
 
 **musl** comes from upstream GHC: its release pipeline publishes an
@@ -134,13 +136,14 @@ upstream's `SHA256SUMS`) and installs it against nixpkgs' `pkgsStatic` musl
 toolchain. Nothing is built or hosted here for it.
 
 **macOS** bindists are built here, by `.github/workflows/build-darwin.yml`,
-from an upstream GHC release tag (`ghc-9.10.3-release`). The build follows
-the tag's own `release-aarch64-darwin-release` job, changing only the bignum
-backend (`scripts/job-env.py`): it runs on the host with the Nix toolchain from
-the tag's `.gitlab/darwin/toolchain.nix`, linking against the macOS SDK, so the
-bindist is like upstream's and needs no Nix. Releases are published as
-`ghc-darwin-<version>-native-<YYYYMMDD>`. `nix/ghc-darwin-native.nix`
-installs the same tarball against nixpkgs' toolchain.
+from an upstream GHC release tag (`ghc-9.10.3-release`, `ghc-9.12.4-release`).
+The build follows the tag's own `release-aarch64-darwin-release` job, changing
+only the bignum backend (`scripts/job-env.py`): it runs on the host with the
+Nix toolchain from the tag's `.gitlab/darwin/toolchain.nix`, linking against
+the macOS SDK, so the bindist is like upstream's and needs no Nix. Releases
+are published as `ghc-darwin-<version>-native-<YYYYMMDD>`.
+`nix/ghc-darwin-native.nix` installs the same tarball against nixpkgs'
+toolchain.
 
 `sources.json` records every bindist: URL, hash, version and, for the ones
 built here, the GHC commit (and, for wasm, the ghc-wasm-meta commit).
