@@ -98,7 +98,9 @@ CI builds every output on `main` and pushes it to the
 downloaded already installed instead of being installed from the bindist on
 each machine. The exception is the macOS GHC, which takes only minutes to
 install from its bindist; leaving it out keeps the cache within Cachix's free
-plan. The flake's `nixConfig` lists the cache; Nix asks before using
+plan. CI pins each package it pushes (latest revision only), so when
+the cache fills, Cachix's garbage collection evicts only paths `main` no
+longer builds. The flake's `nixConfig` lists the cache; Nix asks before using
 it unless you are a trusted user. To configure it yourself (e.g. in
 `nix.conf` or a NixOS module):
 
