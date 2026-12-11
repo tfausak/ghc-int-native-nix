@@ -32,7 +32,7 @@ bindist that works without Nix.
 | `ghc-musl-native-<series>` | x86_64-linux | GHC that links fully static musl executables |
 | `ghc-darwin-native-<series>` | aarch64-darwin | GHC for macOS, from our bindist |
 
-`<series>` is `9_12` (GHC 9.12.4).
+`<series>` is `9_12` (GHC 9.12.4) or `9_14` (GHC 9.14.1).
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.

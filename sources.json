@@ -17,6 +17,14 @@
       "version": "9.12.4"
     }
   },
+  "ghc-musl-native-9.14": {
+    "x86_64-linux": {
+      "hash": "sha256-uzBVJC/7QYeFH8/TSD7sFDNgk/4xnP+cvENcJDl8rTU=",
+      "upstream": true,
+      "url": "https://downloads.haskell.org/ghc/9.14.1/ghc-9.14.1-x86_64-alpine3_12-linux-static-int_native.tar.xz",
+      "version": "9.14.1"
+    }
+  },
   "wasm32-wasi-ghc-native-9.12": {
     "aarch64-darwin": {
       "ghcCommit": "7d0525c2a64b64dabb2b5a02a662c685fa7bb909",
