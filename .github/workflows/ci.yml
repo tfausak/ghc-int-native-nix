@@ -4,7 +4,7 @@
 #
 # On main (push or manual run), every package for the runner's system is also
 # built and pushed to the Cachix cache, so consumers substitute the compilers
-# instead of installing them (except the macOS GHC; see pushFilter).
+# instead of installing them.
 # Elsewhere the cache is read-only.
 name: ci
 
@@ -41,9 +41,8 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: ${{ !(github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.ref) }}
           # Not pushed: the bindist tarballs (only the installed compilers are
-          # worth substituting) and the macOS GHC (its consumers install it
-          # from the bindist, which takes minutes, not a GHC build).
-          pushFilter: '\.tar\.xz$|-ghc-darwin-native-'
+          # worth substituting).
+          pushFilter: '\.tar\.xz$'
       - run: nix flake check --all-systems --no-build
       - run: nix flake check -L
       - name: Build all packages
@@ -66,8 +65,6 @@ jobs:
           nix eval --json ".#packages.$system" --apply 'ps: builtins.mapAttrs (_: p: p.outPath) ps' \
             | jq -r 'to_entries[] | "\(.key) \(.value)"' \
             | while read -r name path; do
-                # Not pushed (see pushFilter).
-                case $name in ghc-darwin-native-*) continue ;; esac
                 cachix push tfausak "$path"
                 cachix pin tfausak "$system-$name" "$path" --keep-revisions 1
               done
