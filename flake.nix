@@ -29,10 +29,10 @@
         "aarch64-darwin"
       ];
 
-      # "9.10" -> "9_10"
+      # "9.12" -> "9_12"
       attrSuffix = lib.replaceStrings [ "." ] [ "_" ];
 
-      # Series (e.g. "9.10") with a "<prefix><series>" source for this system.
+      # Series (e.g. "9.12") with a "<prefix><series>" source for this system.
       seriesOf =
         prefix: system:
         lib.concatMap (
