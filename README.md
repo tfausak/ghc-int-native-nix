@@ -99,8 +99,8 @@ downloaded already installed instead of being installed from the bindist on
 each machine. All of it fits within Cachix's free plan. CI pins each package
 it pushes (latest revision only), so when the cache fills, Cachix's garbage
 collection evicts only paths `main` no longer builds. The flake's `nixConfig`
-lists the cache; Nix asks before using it unless you are a trusted user. To configure it yourself (e.g. in
-`nix.conf` or a NixOS module):
+lists the cache; Nix asks before using it unless you are a trusted user. To
+configure it yourself (e.g. in `nix.conf` or a NixOS module):
 
 ```
 extra-substituters = https://tfausak.cachix.org
