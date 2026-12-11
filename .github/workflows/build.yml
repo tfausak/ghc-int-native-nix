@@ -12,7 +12,7 @@ on:
     inputs:
       ghc_ref:
         description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc
-        default: ghc-9.10
+        default: ghc-9.12
       ghc_wasm_meta_ref:
         description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
         default: master
