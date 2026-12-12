@@ -16,7 +16,7 @@ on:
     inputs:
       ghc_ref:
         description: Tag, branch or commit of gitlab.haskell.org/ghc/ghc
-        default: ghc-9.12.4-release
+        default: ghc-9.14.1-release
       publish:
         description: Publish a release and open a sources.json PR
         type: boolean
