@@ -4,7 +4,9 @@
 # published assets.
 #
 # The build uses GHC's own CI recipe and wasm release job definitions (read
-# from the checked-out branch) and changes only the bignum backend.
+# from the checked-out branch) and changes only the bignum backend. With
+# ghc_release_tag, it also applies upstream's release commit (version number
+# and RELEASE=YES) when that is all the fork lacks of the release.
 name: build
 
 on:
@@ -13,6 +15,9 @@ on:
       ghc_ref:
         description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc
         default: ghc-9.14
+      ghc_release_tag:
+        description: Upstream release tag (e.g. ghc-9.14.2-release) whose release commit to apply if the fork lacks only that
+        default: ''
       ghc_wasm_meta_ref:
         description: Branch or commit of gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
         default: master
@@ -34,6 +39,7 @@ defaults:
 
 env:
   GHC_REPO: https://gitlab.haskell.org/haskell-wasm/ghc.git
+  GHC_UPSTREAM_REPO: https://gitlab.haskell.org/ghc/ghc.git
   GHC_WASM_META_REPO: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git
 
 jobs:
@@ -42,19 +48,28 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ghc_commit: ${{ steps.refs.outputs.ghc_commit }}
+      ghc_release_commit: ${{ steps.refs.outputs.ghc_release_commit }}
       ghc_wasm_meta_commit: ${{ steps.refs.outputs.ghc_wasm_meta_commit }}
     steps:
+      - uses: actions/checkout@v7
+
       - id: refs
         env:
           GHC_REF: ${{ inputs.ghc_ref }}
+          GHC_RELEASE_TAG: ${{ inputs.ghc_release_tag }}
           GHC_WASM_META_REF: ${{ inputs.ghc_wasm_meta_ref }}
         run: |
           resolve() { local c; c=$(git ls-remote "$1" "$2" | cut -f1 | head -1); echo "${c:-$2}"; }
           ghc_commit=$(resolve "$GHC_REPO" "$GHC_REF")
           meta_commit=$(resolve "$GHC_WASM_META_REPO" "$GHC_WASM_META_REF")
+          release_commit=
+          if [[ -n "$GHC_RELEASE_TAG" ]]; then
+            release_commit=$(scripts/release-commit.sh "$GHC_REPO" "$ghc_commit" "$GHC_UPSTREAM_REPO" "$GHC_RELEASE_TAG")
+          fi
           echo "ghc_commit=$ghc_commit" >> "$GITHUB_OUTPUT"
+          echo "ghc_release_commit=$release_commit" >> "$GITHUB_OUTPUT"
           echo "ghc_wasm_meta_commit=$meta_commit" >> "$GITHUB_OUTPUT"
-          echo "GHC $GHC_REF = $ghc_commit; ghc-wasm-meta $GHC_WASM_META_REF = $meta_commit"
+          echo "GHC $GHC_REF = $ghc_commit; release commit to apply: ${release_commit:-none}; ghc-wasm-meta $GHC_WASM_META_REF = $meta_commit"
 
   build:
     needs: resolve
@@ -73,6 +88,7 @@ jobs:
       GHC_REF: ${{ inputs.ghc_ref }}
       GHC_WASM_META_REF: ${{ inputs.ghc_wasm_meta_ref }}
       GHC_COMMIT: ${{ needs.resolve.outputs.ghc_commit }}
+      GHC_RELEASE_COMMIT: ${{ needs.resolve.outputs.ghc_release_commit }}
       GHC_WASM_META_COMMIT: ${{ needs.resolve.outputs.ghc_wasm_meta_commit }}
     steps:
       - uses: actions/checkout@v7
@@ -93,6 +109,13 @@ jobs:
           git init -q ghc
           git -C ghc fetch -q --depth 1 "$GHC_REPO" "$GHC_COMMIT"
           git -C ghc checkout -q FETCH_HEAD
+          if [[ -n "$GHC_RELEASE_COMMIT" ]]; then
+            # Depth 2: cherry-pick needs the parent. Left uncommitted, so GHC
+            # reports the fork commit, which exists, as its source.
+            git -C ghc fetch -q --depth 2 "$GHC_UPSTREAM_REPO" "$GHC_RELEASE_COMMIT"
+            git -C ghc cherry-pick --no-commit "$GHC_RELEASE_COMMIT"
+            git -C ghc diff --cached --stat
+          fi
           git -C ghc submodule update -q --init --recursive --jobs 8
           git -C ghc log -1 --format='%H %cd %s'
 
@@ -155,11 +178,13 @@ jobs:
           jq -n \
             --arg system "$SYSTEM" \
             --arg ghc_ref "$GHC_REF" --arg ghc_commit "$GHC_COMMIT" \
+            --arg ghc_release_commit "$GHC_RELEASE_COMMIT" \
             --arg meta_ref "$GHC_WASM_META_REF" --arg meta_commit "$GHC_WASM_META_COMMIT" \
             --arg image "$CI_IMAGE" --arg name "$BIN_DIST_NAME" --arg hash "$hash" \
             --arg subdir "$subdir" --argjson seconds "$TOTAL_BUILD_SECONDS" \
             --rawfile timings out/phase-timings.tsv \
             '{system: $system, ghc_ref: $ghc_ref, ghc_commit: $ghc_commit,
+              ghc_release_commit: $ghc_release_commit,
               ghc_wasm_meta_ref: $meta_ref, ghc_wasm_meta_commit: $meta_commit,
               ci_image: $image, bin_dist_name: $name, ghcSubdir: $subdir,
               sriHash: $hash, total_build_seconds: $seconds, phase_timings: $timings}' \
@@ -168,7 +193,7 @@ jobs:
           {
             echo "### Build ($SYSTEM)"
             echo
-            echo "- GHC \`$GHC_REF\` @ \`$GHC_COMMIT\`"
+            echo "- GHC \`$GHC_REF\` @ \`$GHC_COMMIT\`${GHC_RELEASE_COMMIT:+ + release commit \`$GHC_RELEASE_COMMIT\`}"
             echo "- ghc-wasm-meta @ \`$GHC_WASM_META_COMMIT\`"
             echo "- Bindist \`$subdir\`, \`$hash\`"
             echo "- Total build time: $((TOTAL_BUILD_SECONDS / 60)) min"

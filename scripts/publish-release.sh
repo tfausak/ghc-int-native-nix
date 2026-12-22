@@ -64,14 +64,16 @@ for info in "${infos[@]}"; do
     --arg version "$version" --arg subdir "$(jq -r .ghcSubdir "$info")" \
     --arg release "$tag" \
     --arg ghc "$(jq -r .ghc_commit "$info")" \
+    --arg ghc_release "$(jq -r '.ghc_release_commit // ""' "$info")" \
     --arg meta "$(jq -r '.ghc_wasm_meta_commit // ""' "$info")" \
     '.[$key][$system] = ({url: $url, hash: $hash, version: $version,
        ghcSubdir: $subdir, release: $release, ghcCommit: $ghc}
+       + if $ghc_release == "" then {} else {ghcReleaseCommit: $ghc_release} end
        + if $meta == "" then {} else {ghcWasmMetaCommit: $meta} end)' \
     sources.json > sources.json.new
   mv sources.json.new sources.json
 
-  echo "| $system | \`$asset\` | \`$(jq -r .ghc_commit "$info")\` | \`$(jq -r '.ghc_wasm_meta_commit // "-"' "$info")\` | \`$want\` |" >> "$notes"
+  echo "| $system | \`$asset\` | $(jq -r '"`\(.ghc_commit)`" + if (.ghc_release_commit // "") == "" then "" else " + `\(.ghc_release_commit)`" end' "$info") | \`$(jq -r '.ghc_wasm_meta_commit // "-"' "$info")\` | \`$want\` |" >> "$notes"
 done
 
 {

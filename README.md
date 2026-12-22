@@ -32,7 +32,7 @@ bindist that works without Nix.
 | `ghc-musl-native-<series>` | x86_64-linux | GHC that links fully static musl executables |
 | `ghc-darwin-native-<series>` | aarch64-darwin | GHC for macOS, from our bindist |
 
-`<series>` is `9_14` (GHC 9.14.1).
+`<series>` is `9_14`. `sources.json` has each compiler's exact version.
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.
@@ -84,7 +84,7 @@ executables load only `/usr/lib` libraries:
 ```sh
 url=$(jq -r '."ghc-darwin-native-9.14"."aarch64-darwin".url' sources.json)
 curl -fsSL "$url" | tar xJ
-cd ghc-9.14.1-*
+cd ghc-9.14.*
 ./configure --prefix="$HOME/.ghc-native" && make install
 ```
 
@@ -122,7 +122,9 @@ nothing comes from the cache.
 **wasm** bindists are built here, by `.github/workflows/build.yml`, from the
 [haskell-wasm GHC fork]'s release branches (e.g. `ghc-9.14`). The fork
 carries wasm fixes that upstream tags may lack, so each release records the
-exact fork commit. The build follows GHC's own CI: it reads the branch's
+exact fork commit. When the fork lacks only upstream's release commit (the one
+that sets the version number), the build can apply it, and records that commit
+too. The build follows GHC's own CI: it reads the branch's
 upstream wasm release job definition and changes only the bignum backend
 (`scripts/job-env.py`). Linux builds run in GHC's CI image; macOS builds run
 on the host with GHC's Nix toolchain. Releases are published on this
@@ -136,7 +138,7 @@ upstream's `SHA256SUMS`) and installs it against nixpkgs' `pkgsStatic` musl
 toolchain. Nothing is built or hosted here for it.
 
 **macOS** bindists are built here, by `.github/workflows/build-darwin.yml`,
-from an upstream GHC release tag (e.g. `ghc-9.14.1-release`).
+from an upstream GHC release tag (e.g. `ghc-9.14.2-release`).
 The build follows the tag's own `release-aarch64-darwin-release` job, changing
 only the bignum backend (`scripts/job-env.py`): it runs on the host with the
 Nix toolchain from the tag's `.gitlab/darwin/toolchain.nix`, linking against
@@ -146,7 +148,8 @@ are published as `ghc-darwin-<version>-native-<YYYYMMDD>`.
 toolchain.
 
 `sources.json` records every bindist: URL, hash, version and, for the ones
-built here, the GHC commit (and, for wasm, the ghc-wasm-meta commit).
+built here, the GHC commit (and, for wasm, the ghc-wasm-meta commit and any
+upstream release commit applied).
 
 ## How "no GMP" is checked
 
@@ -179,8 +182,14 @@ assets on that PR's branch. GitHub does not run CI on PRs opened by a
 workflow, so those checks appear in the build run, not on the PR. Merge the
 PR.
 
+The fork may contain everything in an upstream release except the commit that
+sets its version, and then its GHC reports the previous one. To build it as the
+release, add `-f ghc_release_tag=ghc-9.14.2-release`. The run fails if the fork
+lacks anything else from that release, and ignores the tag if the fork already
+contains it.
+
 **New macOS release** (e.g. a new upstream tag): run the `build-darwin`
-workflow (`gh workflow run build-darwin.yml -f ghc_ref=ghc-9.14.1-release`).
+workflow (`gh workflow run build-darwin.yml -f ghc_ref=ghc-9.14.2-release`).
 It builds, checks, publishes, and opens a `sources.json` PR the same way.
 
 Limits: one release per artifact, GHC version and UTC day (tags are
