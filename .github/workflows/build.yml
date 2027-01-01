@@ -1,10 +1,11 @@
 # Build an integer-native wasm32-wasi GHC for each host system, check it for
-# GMP, publish all of them as one immutable GitHub release, open a PR
-# recording them in sources.json, and run the flake checks against the
-# published assets.
+# GMP and for wasm tail calls, publish all of them as one immutable GitHub
+# release, open a PR recording them in sources.json, and run the flake checks
+# against the published assets.
 #
 # The build uses GHC's own CI recipe and wasm release job definitions (read
-# from the checked-out branch) and changes only the bignum backend.
+# from the checked-out branch) and changes only the bignum backend and the C
+# compiler flags, which gain -mtail-call (scripts/build-bindist.sh).
 name: build
 
 on:

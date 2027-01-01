@@ -35,10 +35,10 @@ bindist that works without Nix.
 `<series>` is `9_14`. The native compilers are GHC 9.14.2. The wasm compiler
 reports 9.14.1.20261206, but it is not older in substance: it is built from
 the [haskell-wasm GHC fork]'s `ghc-9.14` branch, which is 9.14.2-rc3 plus
-further fixes, mostly for wasm. Between rc3 and the 9.14.2 release, upstream
+further fixes, some of them for wasm. Between rc3 and the 9.14.2 release, upstream
 changed only version strings, documentation and the minimum boot GHC. The fork
-has not taken that commit, so its version is still the 9.14.1 snapshot its
-build date gives it.
+has not taken that commit, so its version is still 9.14.1 plus a
+commit date.
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.
@@ -50,7 +50,38 @@ for wasm, the dynamic libraries that only Template Haskell and GHCi use
 (`nix/trim.nix`). The release bindists are complete.
 
 The wasm outputs reuse ghc-wasm-meta (a flake input) and its pinned nixpkgs, so
-everything except the GHC bindist is identical to ghc-wasm-meta's.
+everything except the GHC bindist, and the `-mtail-call` it is configured with
+(see below), is identical to ghc-wasm-meta's.
+
+## Wasm tail calls
+
+The wasm GHC uses the [tail call extension], which ghc-wasm-meta's bindists
+do not: its RTS and boot libraries (`ghc-internal`, `base`, `containers`,
+`text`, ...) contain `return_call` instructions, and it emits them by default.
+Without the extension, every Haskell tail call returns to a trampoline in the
+RTS, which then makes the call.
+
+The cost is a higher floor for whatever runs the `.wasm` files. ghc-wasm-meta
+leaves tail calls off because WebKit supports them only since Safari 18.2, and
+because a user reported that they occasionally crash iOS WebKit web views.
+There is no flavour without them: the libraries are prebuilt, so changing your
+own flags cannot remove them. If you need older WebKit, use ghc-wasm-meta's
+GHC.
+
+GHC's wasm backend emits tail calls only if `-mtail-call` is among the "C
+compiler flags" in its `settings` file (`-optc-mtail-call` has no effect on
+it). Those come from `CONF_CC_OPTS_STAGE2` at configure time, and installing a
+bindist runs `configure` again. So the flag is appended to ghc-wasm-meta's
+defaults in three places: the build (`scripts/build-bindist.sh`), the Nix
+install (`flake.nix`) and the release check (`scripts/check-wasm-bindist.sh`).
+If you install a release tarball without Nix, do the same, or the compiler
+will not emit tail calls in your code (its libraries still contain them):
+
+```sh
+. ~/.ghc-wasm/env
+export CONF_CC_OPTS_STAGE1="$CONF_CC_OPTS_STAGE1 -mtail-call"
+export CONF_CC_OPTS_STAGE2="$CONF_CC_OPTS_STAGE2 -mtail-call"
+```
 
 ## Usage
 
@@ -130,7 +161,8 @@ nothing comes from the cache.
 carries wasm fixes that upstream tags may lack, so each release records the
 exact fork commit. The build follows GHC's own CI: it reads the branch's
 upstream wasm release job definition and changes only the bignum backend
-(`scripts/job-env.py`). Linux builds run in GHC's CI image; macOS builds run
+(`scripts/job-env.py`) and the C compiler flags, which gain `-mtail-call`
+(`scripts/build-bindist.sh`). Linux builds run in GHC's CI image; macOS builds run
 on the host with GHC's Nix toolchain. Releases are published on this
 repository's GitHub Releases as `wasm32-wasi-ghc-<version>-native-<YYYYMMDD>`.
 
@@ -174,6 +206,12 @@ The macOS bindist check runs on a runner without Nix, installs with
 `./configure && make install`, and also fails if anything installed mentions
 `/nix/store` or if the program loads a library outside `/usr/lib`.
 
+The wasm checks also require tail calls, with
+`scripts/check-wasm-tail-calls.sh`: `-mtail-call` in the installed settings,
+and `return_call` instructions in the RTS, `ghc-internal`, `base`,
+`containers` and `text` archives (each on its own) and in the linked program,
+which must still run under wasmtime.
+
 ## Maintenance
 
 **New wasm release** (e.g. the fork's `ghc-9.14` branch moved): run the
@@ -200,4 +238,5 @@ hash. For macOS, run `build-darwin` with `ghc_ref=ghc-<version>-release`.
 Once consumers have moved, remove the old series' entries.
 
 [ghc-wasm-meta]: https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta
+[tail call extension]: https://github.com/WebAssembly/tail-call/blob/main/proposals/tail-call/Overview.md
 [haskell-wasm GHC fork]: https://gitlab.haskell.org/haskell-wasm/ghc
