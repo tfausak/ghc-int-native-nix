@@ -18,7 +18,7 @@ so nothing they produce links GMP. They are prebuilt and fetched with
   Windows. Every macOS GHC outside Nix uses GMP, so a macOS executable built
   for distribution statically links it.
 
-For Linux dev shells and CI, nixpkgs' `haskell.compiler.native-bignum.ghc9141`
+For Linux dev shells and CI, nixpkgs' `haskell.compiler.native-bignum.ghc9142`
 is cached and fine. This flake fills the gaps: wasm, static musl, and a macOS
 bindist that works without Nix.
 
@@ -32,7 +32,13 @@ bindist that works without Nix.
 | `ghc-musl-native-<series>` | x86_64-linux | GHC that links fully static musl executables |
 | `ghc-darwin-native-<series>` | aarch64-darwin | GHC for macOS, from our bindist |
 
-`<series>` is `9_14` (GHC 9.14.1).
+`<series>` is `9_14`. The native compilers are GHC 9.14.2. The wasm compiler
+reports 9.14.1.20261206, but it is not older in substance: it is built from
+the [haskell-wasm GHC fork]'s `ghc-9.14` branch, which is 9.14.2-rc3 plus
+further fixes, mostly for wasm. Between rc3 and the 9.14.2 release, upstream
+changed only version strings, documentation and the minimum boot GHC. The fork
+has not taken that commit, so its version is still the 9.14.1 snapshot its
+build date gives it.
 
 Which systems actually have a bindist is whatever `sources.json` lists; the
 flake only exposes those.
@@ -84,7 +90,7 @@ executables load only `/usr/lib` libraries:
 ```sh
 url=$(jq -r '."ghc-darwin-native-9.14"."aarch64-darwin".url' sources.json)
 curl -fsSL "$url" | tar xJ
-cd ghc-9.14.1-*
+cd ghc-9.14.2-*
 ./configure --prefix="$HOME/.ghc-native" && make install
 ```
 
@@ -136,7 +142,7 @@ upstream's `SHA256SUMS`) and installs it against nixpkgs' `pkgsStatic` musl
 toolchain. Nothing is built or hosted here for it.
 
 **macOS** bindists are built here, by `.github/workflows/build-darwin.yml`,
-from an upstream GHC release tag (e.g. `ghc-9.14.1-release`).
+from an upstream GHC release tag (e.g. `ghc-9.14.2-release`).
 The build follows the tag's own `release-aarch64-darwin-release` job, changing
 only the bignum backend (`scripts/job-env.py`): it runs on the host with the
 Nix toolchain from the tag's `.gitlab/darwin/toolchain.nix`, linking against
@@ -180,7 +186,7 @@ workflow, so those checks appear in the build run, not on the PR. Merge the
 PR.
 
 **New macOS release** (e.g. a new upstream tag): run the `build-darwin`
-workflow (`gh workflow run build-darwin.yml -f ghc_ref=ghc-9.14.1-release`).
+workflow (`gh workflow run build-darwin.yml -f ghc_ref=ghc-9.14.2-release`).
 It builds, checks, publishes, and opens a `sources.json` PR the same way.
 
 Limits: one release per artifact, GHC version and UTC day (tags are
