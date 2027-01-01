@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install a wasm32-wasi GHC bindist the way ghc-wasm-meta's setup.sh does and
-# verify it is integer-native with no GMP anywhere.
+# verify it is integer-native with no GMP anywhere, and uses wasm tail calls.
 #
 # Usage: check-wasm-bindist.sh BINDIST.tar.xz GHC_WASM_META_DIR TEST_DIR
 # Runs on x86_64-linux and aarch64-darwin. Needs curl, jq, unzip, unzstd, xz
@@ -30,8 +30,16 @@ fi
 pass "no GMP files in bindist"
 
 # 2. Tooling (wasi-sdk, libffi-wasm, wasmtime, ...) from ghc-wasm-meta, then
-#    install the bindist exactly as setup.sh does, minus --with-intree-gmp.
+#    install the bindist exactly as setup.sh does, minus --with-intree-gmp and
+#    plus -mtail-call (configure regenerates the settings, so the build's
+#    flags do not carry over).
 PREFIX="$PREFIX" SKIP_GHC=1 "$meta/setup.sh"
+for var in CONF_CC_OPTS_STAGE1 CONF_CC_OPTS_STAGE2; do
+  # shellcheck disable=SC1091
+  defaults=$(set +u; . "$PREFIX/env" > /dev/null; printf '%s' "${!var}")
+  [[ -n "$defaults" ]] || fail "$PREFIX/env sets no $var"
+  export "$var=$defaults -mtail-call"
+done
 export CONFIGURE_ARGS="--host=$host --target=wasm32-wasi --with-system-libffi"
 mkdir "$work/ghc"
 tar xJf "$bindist" -C "$work/ghc" --no-same-owner --strip-components=1
@@ -86,5 +94,9 @@ if grep -a -q -E '__gmp[nzq]_' "$work/test/bignum.wasm"; then
   fail "GMP symbol names in linked bignum.wasm"
 fi
 pass "no GMP symbol names in linked bignum.wasm"
+
+# 6. The settings, the prebuilt libraries and the program use tail calls.
+"$(dirname "$0")/check-wasm-tail-calls.sh" "$libdir" "$work/test/bignum.wasm" \
+  || fail "missing wasm tail calls (above)"
 
 echo "ALL CHECKS PASSED"
