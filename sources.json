@@ -21,19 +21,19 @@
     "aarch64-darwin": {
       "ghcCommit": "e60023aa947004b52afa729ddbbaad1b9d3a12ea",
       "ghcSubdir": "ghc-9.14.1.20261206-wasm32-wasi",
-      "ghcWasmMetaCommit": "4890c0fd6025b961956f0371e25053c4d8500340",
-      "hash": "sha256-X9ufQxVrQzhllDX6x6HnmoY+B7RtdJdi8gOzOyxKPJs=",
-      "release": "wasm32-wasi-ghc-9.14.1-native-20261211",
-      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.14.1-native-20261211/wasm32-wasi-ghc-native-9.14-aarch64-darwin.tar.xz",
+      "ghcWasmMetaCommit": "c99b1cf1ed0522a4193d9f8e382b34556a6c9ad2",
+      "hash": "sha256-iOOA0OhkON08AQ/Eq7lw/fUkHwJV4Z92XI/2xdGZ444=",
+      "release": "wasm32-wasi-ghc-9.14.1-native-20270101",
+      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.14.1-native-20270101/wasm32-wasi-ghc-native-9.14-aarch64-darwin.tar.xz",
       "version": "9.14.1.20261206"
     },
     "x86_64-linux": {
       "ghcCommit": "e60023aa947004b52afa729ddbbaad1b9d3a12ea",
       "ghcSubdir": "ghc-9.14.1.20261206-wasm32-wasi",
-      "ghcWasmMetaCommit": "4890c0fd6025b961956f0371e25053c4d8500340",
-      "hash": "sha256-rfUsgCg0i4ShpSjL4rrarHt3NzIJoUasgZclv8XgICU=",
-      "release": "wasm32-wasi-ghc-9.14.1-native-20261211",
-      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.14.1-native-20261211/wasm32-wasi-ghc-native-9.14-x86_64-linux.tar.xz",
+      "ghcWasmMetaCommit": "c99b1cf1ed0522a4193d9f8e382b34556a6c9ad2",
+      "hash": "sha256-A069nVPJnesZ4IGbUXXJ28l18qv12H6fDL/eOYwgrmg=",
+      "release": "wasm32-wasi-ghc-9.14.1-native-20270101",
+      "url": "https://github.com/tfausak/ghc-int-native-nix/releases/download/wasm32-wasi-ghc-9.14.1-native-20270101/wasm32-wasi-ghc-native-9.14-x86_64-linux.tar.xz",
       "version": "9.14.1.20261206"
     }
   }
