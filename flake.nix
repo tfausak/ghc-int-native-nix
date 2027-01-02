@@ -57,6 +57,17 @@
               (old: {
                 name = "wasm32-wasi-ghc-native-${series}";
                 src = pkgs.fetchurl { inherit (src) url hash; };
+                # Installing regenerates GHC's settings, so the flag the
+                # bindist was built with has to be given again: GHC emits wasm
+                # tail calls only if it is among the C compiler flags. The
+                # variables hold wasi-sdk's setup hook's defaults.
+                preConfigure = ''
+                  for var in CONF_CC_OPTS_STAGE1 CONF_CC_OPTS_STAGE2; do
+                    [[ -n "''${!var:-}" ]] || { echo "$var is not set" >&2; exit 1; }
+                    export "$var=''${!var} -mtail-call"
+                  done
+                ''
+                + old.preConfigure;
                 postInstall = old.postInstall + import ./nix/trim.nix { dynamic = false; };
                 passthru = {
                   inherit (src) version ghcCommit ghcWasmMetaCommit;
@@ -83,7 +94,8 @@
               ];
             };
 
-          # Compile and run an Integer program, and look for GMP everywhere.
+          # Compile and run an Integer program, look for GMP everywhere, and
+          # require wasm tail calls in the libraries and the program.
           noGmpCheck =
             series: bundle:
             pkgs.runCommand "wasm32-wasi-ghc-native-${series}-no-gmp"
@@ -119,6 +131,9 @@
                 if grep -a -q -E '__gmp[nzq]_' bignum.wasm; then
                   fail "GMP symbol names in linked bignum.wasm"
                 fi
+
+                bash ${./scripts/check-wasm-tail-calls.sh} "$libdir" bignum.wasm \
+                  || fail "missing wasm tail calls (above)"
 
                 touch $out
               '';

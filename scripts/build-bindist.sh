@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build an integer-native GHC bindist the same way upstream's release job
-# does: inside GHC's CI image on Linux, on the host on Darwin (where ci.sh
+# Build an integer-native GHC bindist (for wasm, one that also uses wasm tail
+# calls) the same way upstream's release job does: inside GHC's CI image on Linux, on the host on Darwin (where ci.sh
 # takes its toolchain from Nix).
 #
 # Run from the root of a GHC checkout with the variables printed by
@@ -56,10 +56,38 @@ phase() {
 }
 
 phase setup
+
+if [[ -n "$wasm" ]]; then
+  # Build with wasm tail calls: GHC's wasm backend emits them only if
+  # -mtail-call is among the C compiler flags given to configure. ci.sh
+  # sources ghc-wasm-meta's env file, which keeps these variables if they are
+  # set and otherwise applies its own defaults, so export those defaults plus
+  # the flag. Read them only now: on Linux, `ci.sh setup` replaces the env
+  # file in the CI image with the one from GHC_WASM_META_BRANCH.
+  case "$(uname)" in
+    Linux) env_file=/home/ghc/.ghc-wasm/env ;;
+    Darwin) env_file=$prefix/env ;;
+  esac
+  grep -E 'CONF_CC_OPTS_STAGE[12]=' "$env_file"
+  for var in CONF_CC_OPTS_STAGE1 CONF_CC_OPTS_STAGE2; do
+    # shellcheck disable=SC1090
+    defaults=$(set +u; . "$env_file" > /dev/null; printf '%s' "${!var}")
+    [[ -n "$defaults" ]] || fail "$env_file sets no $var"
+    export "$var=$defaults -mtail-call"
+    echo "$var=${!var}"
+  done
+fi
+
 phase configure
 grep -E '^(intree-gmp|bignum)' hadrian/cfg/system.config || true
 grep -Eq '^intree-gmp *= *NO$' hadrian/cfg/system.config \
   || fail "configure enabled in-tree GMP"
+if [[ -n "$wasm" ]]; then
+  # hadrian generates the settings file from this.
+  grep -F 'tgtCCompiler =' hadrian/cfg/default.target || true
+  grep -Eq 'tgtCCompiler =.*"-mtail-call"' hadrian/cfg/default.target \
+    || fail "configure dropped -mtail-call"
+fi
 phase build_hadrian
 
 cat phase-timings.tsv
